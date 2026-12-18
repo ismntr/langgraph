@@ -1,0 +1,2024 @@
+<!DOCTYPE html>
+<html lang="tr" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LangGraph İnteraktif Mimari Rehberi ve Simülatör</title>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Grafik kenarları ve veri paketi animasyonları */
+    @keyframes dashFlow {
+      to { stroke-dashoffset: -24; }
+    }
+    @keyframes nodePulse {
+      0%, 100% { filter: drop-shadow(0 0 0 rgba(99, 102, 241, 0)); }
+      50% { filter: drop-shadow(0 0 12px rgba(99, 102, 241, 0.65)); }
+    }
+    @keyframes hitlPulse {
+      0%, 100% { filter: drop-shadow(0 0 0 rgba(245, 158, 11, 0)); }
+      50% { filter: drop-shadow(0 0 14px rgba(245, 158, 11, 0.85)); }
+    }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .edge-active {
+      stroke-dasharray: 6 6;
+      animation: dashFlow 0.7s linear infinite;
+    }
+    .node-active {
+      animation: nodePulse 1.5s ease-in-out infinite;
+    }
+    .node-hitl {
+      animation: hitlPulse 1.2s ease-in-out infinite;
+    }
+    .animate-fade-in {
+      animation: fadeSlideUp 0.25s ease-out forwards;
+    }
+
+    /* Özel kaydırma çubuğu */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.4);
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(100, 116, 139, 0.7);
+    }
+
+    /* SVG metin seçilmesini engelle */
+    svg text {
+      user-select: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased transition-colors duration-200 selection:bg-indigo-500 selection:text-white">
+
+  <!-- Toast Bildirim Alanı (alert() yerine kullanılır) -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Üst Gezinme Çubuğu -->
+  <header class="sticky top-0 z-40 backdrop-blur-md bg-white/85 dark:bg-slate-900/85 border-b border-slate-200 dark:border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/20">
+          <!-- Inline SVG Logo -->
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <circle cx="5" cy="12" r="2.5" />
+            <circle cx="19" cy="6" r="2.5" />
+            <circle cx="19" cy="18" r="2.5" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 11l9-4M7.5 13l9 4M19 8.5v7" />
+          </svg>
+        </div>
+        <div>
+          <span class="font-bold text-slate-900 dark:text-white tracking-tight text-sm sm:text-base block leading-tight">LangGraph Rehberi</span>
+          <span class="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hidden sm:block">Ekip İçi Etkileşimli Mimari &amp; Simülatör</span>
+        </div>
+      </div>
+
+      <!-- Masaüstü Bölüm Bağlantıları -->
+      <nav class="hidden md:flex items-center gap-1 text-xs font-medium">
+        <a href="#temel-farklar" class="px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400 transition">1. DAG vs Graph</a>
+        <a href="#canli-simulator" class="px-3 py-2 rounded-lg text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition font-semibold">2. Canlı Simülatör</a>
+        <a href="#reducer-lab" class="px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400 transition">3. Reducer Lab</a>
+        <a href="#topolojiler" class="px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400 transition">4. Çoklu Ajan</a>
+        <a href="#uretim-kurallari" class="px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400 transition">5. Üretim</a>
+      </nav>
+
+      <!-- Sağ Kontroller -->
+      <div class="flex items-center gap-2">
+        <button id="copy-summary-btn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition" title="Ekip özeti kopyala">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+          </svg>
+          <span class="hidden sm:inline">Özeti Kopyala</span>
+        </button>
+        <button id="theme-toggle" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition" aria-label="Tema değiştir">
+          <!-- Ay / Güneş İkonu -->
+          <svg id="icon-sun" class="w-4 h-4 hidden dark:block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <svg id="icon-moon" class="w-4 h-4 block dark:hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-16 sm:space-y-24">
+
+    <!-- HERO BÖLÜMÜ -->
+    <section class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white p-6 sm:p-10 lg:p-12 shadow-xl border border-slate-800">
+      <div class="absolute -top-24 -right-24 w-72 h-72 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none"></div>
+      <div class="absolute -bottom-24 -left-24 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
+
+      <div class="relative z-10 grid lg:grid-cols-12 gap-8 items-center">
+        <div class="lg:col-span-7 space-y-5">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold tracking-wide uppercase">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            Pregel Tabanlı Durumlu Orkestrasyon
+          </div>
+          <h1 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight">
+            LangGraph Mimarisi:<br />
+            <span class="text-transparent bg-clip-text bg-gradient-to-r from-indigo-300 via-sky-300 to-emerald-300">Klasik Zincirden Döngüsel Ajanlara</span>
+          </h1>
+          <p class="text-slate-300 text-sm sm:text-base leading-relaxed max-w-2xl">
+            "Agentic AI" dediğimiz mimarinin özü, 1960'lardan beri bilinen <strong class="text-white">sonlu durum makineleri (FSM)</strong> ve döngüsel grafiklerdir. LangGraph'ın asıl gücü grafik çizdirmesi değil; <strong class="text-indigo-200">Checkpointing</strong>, <strong class="text-amber-200">Human-in-the-Loop</strong> ve <strong class="text-emerald-200">Time Travel</strong> yeteneklerini tek bir merkezi <code>State</code> üzerinde yönetmesidir.
+          </p>
+          <div class="flex flex-wrap gap-3 pt-2">
+            <a href="#canli-simulator" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-sm shadow-lg shadow-indigo-500/30 transition">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/></svg>
+              Canlı Simülatörü Başlat
+            </a>
+            <a href="#reducer-lab" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-semibold text-sm transition">
+              Reducer Laboratuvarını Dene
+            </a>
+          </div>
+        </div>
+
+        <!-- 4 Temel Değer Kartı -->
+        <div class="lg:col-span-5 grid grid-cols-2 gap-3">
+          <div class="p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-sm">
+            <div class="text-indigo-300 font-mono text-xs font-bold mb-1">01 / STATEFUL</div>
+            <div class="font-bold text-sm text-white">Merkezi State</div>
+            <p class="text-xs text-slate-300 mt-1 leading-relaxed">Her düğüm güncel durumu okur, yalnızca değiştirdiği alanları geri yazar.</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-sm">
+            <div class="text-emerald-300 font-mono text-xs font-bold mb-1">02 / CYCLIC</div>
+            <div class="font-bold text-sm text-white">Döngüsel Akış</div>
+            <p class="text-xs text-slate-300 mt-1 leading-relaxed">Araç hatası veya eksik bilgide önceki düğüme dönüp kendini düzeltir.</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-sm">
+            <div class="text-amber-300 font-mono text-xs font-bold mb-1">03 / HITL</div>
+            <div class="font-bold text-sm text-white">İnsan Onayı</div>
+            <p class="text-xs text-slate-300 mt-1 leading-relaxed">Riskli işlem öncesi <code>interrupt()</code> ile dondurur, onayla devam eder.</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-sm">
+            <div class="text-sky-300 font-mono text-xs font-bold mb-1">04 / DURABLE</div>
+            <div class="font-bold text-sm text-white">Time Travel</div>
+            <p class="text-xs text-slate-300 mt-1 leading-relaxed">Her süper-adımda checkpoint alınır; geçmişten yeni dal çatallanabilir.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BÖLÜM 1: KLASİK ZİNCİR (DAG) VS LANGGRAPH (CYCLIC) -->
+    <section id="temel-farklar" class="space-y-6 scroll-mt-24">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Bölüm 01 — Mimari Fark</span>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mt-1">Neden LangGraph? Klasik Zincir vs. Döngüsel Grafik</h2>
+        </div>
+        <button id="run-comparison-btn" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          Hata Senaryosunu Karşılaştırmalı Çalıştır
+        </button>
+      </div>
+
+      <!-- Etkileşimli Yan Yana Mini Simülasyon -->
+      <div class="grid md:grid-cols-2 gap-6">
+        <!-- Klasik DAG -->
+        <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+                Klasik Zincir (LCEL / DAG)
+              </h3>
+              <span id="dag-status" class="text-[11px] font-mono px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Hazır</span>
+            </div>
+            <p class="text-xs text-slate-600 dark:text-slate-400 mb-4">Tek yönlü boru hattı. Araç hata döndürdüğünde geri dönüp parametreyi düzeltemez; süreç kesilir veya halüsinasyon üretir.</p>
+
+            <!-- DAG SVG -->
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 p-4">
+              <svg viewBox="0 0 420 110" class="w-full h-auto">
+                <defs>
+                  <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8" />
+                  </marker>
+                  <marker id="arrow-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#f43f5e" />
+                  </marker>
+                </defs>
+                <line id="dag-e1" x1="88" y1="55" x2="146" y2="55" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-slate)" />
+                <line id="dag-e2" x1="234" y1="55" x2="292" y2="55" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-slate)" />
+
+                <!-- Nodes -->
+                <g id="dag-n1" class="transition-all">
+                  <rect x="10" y="34" width="76" height="42" rx="10" class="fill-white dark:fill-slate-900 stroke-slate-300 dark:stroke-slate-700" stroke-width="2" />
+                  <text x="48" y="59" text-anchor="middle" class="fill-slate-700 dark:fill-slate-200 text-[11px] font-semibold">Prompt</text>
+                </g>
+                <g id="dag-n2" class="transition-all">
+                  <rect x="150" y="34" width="82" height="42" rx="10" class="fill-white dark:fill-slate-900 stroke-slate-300 dark:stroke-slate-700" stroke-width="2" />
+                  <text x="191" y="59" text-anchor="middle" class="fill-slate-700 dark:fill-slate-200 text-[11px] font-semibold">LLM</text>
+                </g>
+                <g id="dag-n3" class="transition-all">
+                  <rect x="296" y="34" width="112" height="42" rx="10" class="fill-white dark:fill-slate-900 stroke-slate-300 dark:stroke-slate-700" stroke-width="2" />
+                  <text x="352" y="52" text-anchor="middle" class="fill-slate-700 dark:fill-slate-200 text-[11px] font-semibold">Tool / API</text>
+                  <text id="dag-n3-sub" x="352" y="67" text-anchor="middle" class="fill-slate-400 text-[9px]">Tek Deneme</text>
+                </g>
+              </svg>
+            </div>
+          </div>
+          <div id="dag-log" class="mt-3 text-xs font-mono text-slate-500 dark:text-slate-400 min-h-[20px]">
+            Simülasyonu başlatmak için sağ üstteki butona basın.
+          </div>
+        </div>
+
+        <!-- LangGraph Cyclic -->
+        <div class="rounded-2xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-900/60 p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                LangGraph (Döngüsel Durum Makinesi)
+              </h3>
+              <span id="graph-mini-status" class="text-[11px] font-mono px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">Hazır</span>
+            </div>
+            <p class="text-xs text-slate-600 dark:text-slate-400 mb-4">Araç hata döndürdüğünde hata mesajı <code>State</code> içine yazılır; kenar akışı tekrar <code>Agent</code> düğümüne döndürür ve ajan hatayı onarır.</p>
+
+            <!-- Cyclic SVG -->
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 p-4">
+              <svg viewBox="0 0 420 110" class="w-full h-auto">
+                <defs>
+                  <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#6366f1" />
+                  </marker>
+                  <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#10b981" />
+                  </marker>
+                </defs>
+                <!-- Forward edges -->
+                <line id="gm-e1" x1="74" y1="62" x2="124" y2="62" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-slate)" />
+                <line id="gm-e2" x1="214" y1="62" x2="264" y2="62" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-slate)" />
+                <!-- Cyclic return edge -->
+                <path id="gm-e-loop" d="M 310 41 C 310 10, 170 10, 170 39" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrow-slate)" />
+                <text x="240" y="16" text-anchor="middle" class="fill-indigo-600 dark:fill-indigo-400 text-[9px] font-semibold">Geri Besleme (State)</text>
+                <!-- Exit edge -->
+                <path id="gm-e-end" d="M 170 84 C 170 104, 382 104, 382 84" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow-slate)" />
+
+                <!-- Nodes -->
+                <g id="gm-start">
+                  <rect x="10" y="42" width="62" height="40" rx="20" class="fill-slate-800 dark:fill-slate-700" />
+                  <text x="41" y="66" text-anchor="middle" class="fill-white text-[10px] font-bold">START</text>
+                </g>
+                <g id="gm-agent">
+                  <rect x="128" y="42" width="84" height="40" rx="10" class="fill-white dark:fill-slate-900 stroke-indigo-400" stroke-width="2" />
+                  <text x="170" y="66" text-anchor="middle" class="fill-slate-800 dark:fill-slate-100 text-[11px] font-bold">Agent</text>
+                </g>
+                <g id="gm-tool">
+                  <rect x="268" y="42" width="84" height="40" rx="10" class="fill-white dark:fill-slate-900 stroke-slate-300 dark:stroke-slate-700" stroke-width="2" />
+                  <text x="310" y="59" text-anchor="middle" class="fill-slate-800 dark:fill-slate-100 text-[11px] font-semibold">Tool</text>
+                  <text id="gm-tool-sub" x="310" y="73" text-anchor="middle" class="fill-slate-400 text-[9px]">Deneme: 0</text>
+                </g>
+                <g id="gm-end">
+                  <rect x="358" y="42" width="54" height="40" rx="20" class="fill-slate-200 dark:fill-slate-800" />
+                  <text x="385" y="66" text-anchor="middle" class="fill-slate-700 dark:fill-slate-300 text-[10px] font-bold">END</text>
+                </g>
+              </svg>
+            </div>
+          </div>
+          <div id="graph-mini-log" class="mt-3 text-xs font-mono text-indigo-600 dark:text-indigo-400 min-h-[20px]">
+            Hata durumunda döngüsel onarım izlenecek.
+          </div>
+        </div>
+      </div>
+
+      <!-- Karşılaştırma Tablosu -->
+      <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs sm:text-sm">
+            <thead class="bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 uppercase text-[11px] tracking-wider">
+              <tr>
+                <th class="px-5 py-3.5 font-bold">Mimari Boyut</th>
+                <th class="px-5 py-3.5 font-bold">Klasik Zincir (LCEL / DAG)</th>
+                <th class="px-5 py-3.5 font-bold text-indigo-700 dark:text-indigo-300">LangGraph (Stateful Cyclic Graph)</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+              <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+                <td class="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">Akış Yönü</td>
+                <td class="px-5 py-3.5 text-slate-600 dark:text-slate-400">Tek yönlü, doğrusal veya dallanan (döngüsüz)</td>
+                <td class="px-5 py-3.5 text-slate-800 dark:text-slate-200 font-medium">Döngüsel, geri beslemeli ve koşullu yönlendirmeli</td>
+              </tr>
+              <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+                <td class="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">Durum Yönetimi (State)</td>
+                <td class="px-5 py-3.5 text-slate-600 dark:text-slate-400">Adımlar arası ham veri aktarımı, dağınık bellek</td>
+                <td class="px-5 py-3.5 text-slate-800 dark:text-slate-200 font-medium">Merkezi, tipli (<code class="font-mono text-xs bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">TypedDict / Pydantic</code>) tek gerçeklik kaynağı</td>
+              </tr>
+              <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+                <td class="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">Hata Kurtarma &amp; Kesinti</td>
+                <td class="px-5 py-3.5 text-slate-600 dark:text-slate-400">Süreç çökerse en baştan başlar</td>
+                <td class="px-5 py-3.5 text-slate-800 dark:text-slate-200 font-medium">Checkpointer ile her süper-adım sonrası otomatik anlık görüntü</td>
+              </tr>
+              <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+                <td class="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">İnsan Onayı (HITL)</td>
+                <td class="px-5 py-3.5 text-slate-600 dark:text-slate-400">Doğal destek yok, dışarıdan yamalanır</td>
+                <td class="px-5 py-3.5 text-slate-800 dark:text-slate-200 font-medium"><code class="font-mono text-xs bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 px-1.5 py-0.5 rounded">interrupt()</code> ile yerleşik dondurma ve <code class="font-mono text-xs">thread_id</code> ile devam</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- BÖLÜM 2: CANLI SÜPER-ADIM, HITL & TIME TRAVEL SİMÜLATÖRÜ -->
+    <section id="canli-simulator" class="space-y-6 scroll-mt-24">
+      <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Bölüm 02 — Etkileşimli Oyun Alanı</span>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mt-1">Canlı LangGraph Süper-Adım Simülatörü</h2>
+          <p class="text-sm text-slate-600 dark:text-slate-400 mt-1">
+            Bir senaryo seçin, grafiği adım adım yürütün, <strong class="text-amber-600 dark:text-amber-400">Human-in-the-Loop</strong> onayına müdahale edin ve geçmiş checkpoint'ten <strong class="text-emerald-600 dark:text-emerald-400">Time Travel</strong> ile yeni dal çatallayın.
+          </p>
+        </div>
+
+        <!-- Senaryo Seçici -->
+        <div class="flex flex-wrap gap-2">
+          <button data-scenario="invoice_hitl" class="scenario-btn px-3.5 py-2 rounded-xl text-xs font-semibold transition border">
+            1. Fatura &amp; İade (HITL)
+          </button>
+          <button data-scenario="self_correct" class="scenario-btn px-3.5 py-2 rounded-xl text-xs font-semibold transition border">
+            2. Hata Onarım Döngüsü
+          </button>
+          <button data-scenario="recursion_guard" class="scenario-btn px-3.5 py-2 rounded-xl text-xs font-semibold transition border">
+            3. Sonsuz Döngü Koruması
+          </button>
+        </div>
+      </div>
+
+      <!-- Ana Simülatör Kabı -->
+      <div class="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg overflow-hidden">
+
+        <!-- Üst Kontrol Barı -->
+        <div class="px-4 sm:px-6 py-3.5 bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="sim-step-btn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" /></svg>
+              Süper-Adım İlerle
+            </button>
+            <button id="sim-play-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition">
+              <svg id="play-icon" class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/></svg>
+              <span id="play-label">Otomatik Oynat</span>
+            </button>
+            <button id="sim-reset-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition">
+              <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+              Sıfırla
+            </button>
+          </div>
+
+          <!-- Durum Rozetleri & Recursion Limit -->
+          <div class="flex flex-wrap items-center gap-3 text-xs">
+            <div class="flex items-center gap-2 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800">
+              <span class="text-slate-500 dark:text-slate-400">recursion_limit:</span>
+              <input id="sim-limit-input" type="range" min="3" max="8" value="5" class="w-16 accent-indigo-600 cursor-pointer" />
+              <span id="sim-limit-val" class="font-mono font-bold text-indigo-600 dark:text-indigo-400">5</span>
+            </div>
+            <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 font-mono">
+              <span class="text-slate-500 dark:text-slate-400">Dal:</span>
+              <span id="sim-branch-badge" class="font-bold text-slate-900 dark:text-white">main</span>
+            </div>
+            <span id="sim-phase-badge" class="px-3 py-1.5 rounded-xl font-semibold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+              Başlamaya Hazır
+            </span>
+          </div>
+        </div>
+
+        <!-- Gövde: Sol Grafik Kanvası + Sağ State/Checkpoint Denetçisi -->
+        <div class="grid lg:grid-cols-12">
+
+          <!-- SOL TARAF (7/12): Etkileşimli Grafik + HITL Paneli + Düğüm Kartı -->
+          <div class="lg:col-span-7 p-4 sm:p-6 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-4">
+
+            <!-- Senaryo Bilgi Bandı -->
+            <div class="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800">
+              <div class="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0 font-bold text-xs">
+                ?
+              </div>
+              <div class="text-xs leading-relaxed">
+                <div class="font-bold text-slate-900 dark:text-white" id="scenario-title">Senaryo 1: Fatura Sorgulama ve İade Onayı (HITL)</div>
+                <p class="text-slate-600 dark:text-slate-400 mt-0.5" id="scenario-desc">Kullanıcı fazla kesilen faturasını sorgulatıp iade ister. Ajan önce veriyi çeker, iade aşamasında <code>interrupt()</code> ile insan onayı bekler.</p>
+              </div>
+            </div>
+
+            <!-- Ana Etkileşimli SVG Grafiği -->
+            <div class="relative rounded-2xl bg-slate-50 dark:bg-slate-950/90 border border-slate-200 dark:border-slate-800 p-3 sm:p-4">
+              <div class="absolute top-3 left-3 text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                Düğümlere tıklayarak sorumluluk ve kısa kod özetini inceleyin
+              </div>
+              <svg id="main-graph-svg" viewBox="0 0 640 330" class="w-full h-auto mt-4">
+                <defs>
+                  <marker id="m-default" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8" />
+                  </marker>
+                  <marker id="m-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#6366f1" />
+                  </marker>
+                  <marker id="m-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b" />
+                  </marker>
+                  <marker id="m-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#10b981" />
+                  </marker>
+                </defs>
+
+                <!-- Merkezi State Kutusu (Arka Plan Referansı) -->
+                <rect x="215" y="248" width="210" height="66" rx="14" class="fill-indigo-50/80 dark:fill-indigo-950/40 stroke-indigo-300 dark:stroke-indigo-800" stroke-width="1.5" stroke-dasharray="5 3" />
+                <text x="320" y="272" text-anchor="middle" class="fill-indigo-700 dark:fill-indigo-300 text-[11px] font-bold font-mono">Merkezi State + Checkpointer</text>
+                <text id="svg-state-summary" x="320" y="294" text-anchor="middle" class="fill-slate-600 dark:fill-slate-400 text-[10px] font-mono">step_count: 0 | msgs: 1 | cp: #0</text>
+
+                <!-- State Okları (Kesikli Bağlantılar) -->
+                <line x1="210" y1="158" x2="275" y2="246" class="stroke-indigo-300/60 dark:stroke-indigo-700/50" stroke-width="1.5" stroke-dasharray="3 3" />
+                <line x1="470" y1="145" x2="380" y2="246" class="stroke-indigo-300/60 dark:stroke-indigo-700/50" stroke-width="1.5" stroke-dasharray="3 3" />
+
+                <!-- KENARLAR (EDGES) -->
+                <!-- START -> agent -->
+                <path id="edge-start-agent" d="M 88 125 L 146 125" fill="none" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#m-default)" />
+                <!-- agent -> router -->
+                <path id="edge-agent-router" d="M 262 125 L 312 125" fill="none" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#m-default)" />
+                <!-- router -> tools (üst yol) -->
+                <path id="edge-router-tools" d="M 358 103 C 385 72, 415 62, 444 62" fill="none" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#m-default)" />
+                <text x="392" y="54" text-anchor="middle" class="fill-slate-500 dark:fill-slate-400 text-[9.5px] font-mono">tool_calls</text>
+                <!-- router -> hitl (orta yol) -->
+                <path id="edge-router-hitl" d="M 380 125 L 444 150" fill="none" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#m-default)" />
+                <text x="415" y="128" text-anchor="middle" class="fill-amber-600 dark:fill-amber-400 text-[9.5px] font-mono">riskli işlem</text>
+                <!-- hitl -> tools -->
+                <path id="edge-hitl-tools" d="M 510 130 L 510 92" fill="none" stroke="#94a3b8" stroke-width="2.2" marker-end="url(#m-default)" />
+                <!-- hitl -> agent (reddedilirse geri dönüş) -->
+                <path id="edge-hitl-agent" d="M 448 175 C 340 218, 225 210, 205 158" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#m-default)" />
+                <!-- tools -> agent (döngü geri beslemesi) -->
+                <path id="edge-tools-agent" d="M 510 34 C 510 8, 205 8, 205 90" fill="none" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#m-default)" />
+                <text x="358" y="20" text-anchor="middle" class="fill-indigo-600 dark:fill-indigo-400 text-[10px] font-bold">Döngü Kenarı (tools → agent)</text>
+                <!-- router -> END -->
+                <path id="edge-router-end" d="M 348 153 C 348 196, 575 215, 588 184" fill="none" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#m-default)" />
+                <text x="480" y="213" text-anchor="middle" class="fill-emerald-600 dark:fill-emerald-400 text-[9.5px] font-mono">tamamlandı / limit</text>
+
+                <!-- DÜĞÜMLER (NODES) -->
+                <!-- START -->
+                <g id="node-start" data-node="start" class="cursor-pointer transition-all">
+                  <rect x="18" y="103" width="68" height="44" rx="22" class="fill-slate-800 dark:fill-slate-700 stroke-slate-600" stroke-width="2" />
+                  <text x="52" y="129" text-anchor="middle" class="fill-white text-[11px] font-bold font-mono">START</text>
+                </g>
+
+                <!-- AGENT -->
+                <g id="node-agent" data-node="agent" class="cursor-pointer transition-all">
+                  <rect x="150" y="95" width="110" height="60" rx="14" class="fill-white dark:fill-slate-900 stroke-indigo-500" stroke-width="2.5" />
+                  <text x="205" y="121" text-anchor="middle" class="fill-slate-900 dark:fill-white text-[12px] font-bold">agent (LLM)</text>
+                  <text x="205" y="139" text-anchor="middle" class="fill-slate-500 dark:fill-slate-400 text-[9.5px] font-mono">Karar &amp; Yanıt</text>
+                </g>
+
+                <!-- ROUTER (Conditional Edge) -->
+                <g id="node-router" data-node="router" class="cursor-pointer transition-all">
+                  <polygon points="348,95 384,125 348,155 312,125" class="fill-white dark:fill-slate-900 stroke-violet-500" stroke-width="2.5" />
+                  <text x="348" y="129" text-anchor="middle" class="fill-violet-700 dark:fill-violet-300 text-[10px] font-bold">Router</text>
+                </g>
+
+                <!-- TOOLS -->
+                <g id="node-tools" data-node="tools" class="cursor-pointer transition-all">
+                  <rect x="448" y="34" width="124" height="54" rx="14" class="fill-white dark:fill-slate-900 stroke-sky-500" stroke-width="2.5" />
+                  <text x="510" y="57" text-anchor="middle" class="fill-slate-900 dark:fill-white text-[12px] font-bold">tools</text>
+                  <text x="510" y="74" text-anchor="middle" class="fill-slate-500 dark:fill-slate-400 text-[9.5px] font-mono">API / DB Çağrısı</text>
+                </g>
+
+                <!-- HITL GATE -->
+                <g id="node-hitl" data-node="hitl" class="cursor-pointer transition-all">
+                  <rect x="448" y="130" width="124" height="54" rx="14" class="fill-amber-50 dark:fill-amber-950/40 stroke-amber-500" stroke-width="2.5" />
+                  <text x="510" y="153" text-anchor="middle" class="fill-amber-900 dark:fill-amber-200 text-[11.5px] font-bold">HITL Gate</text>
+                  <text x="510" y="170" text-anchor="middle" class="fill-amber-700 dark:fill-amber-400 text-[9.5px] font-mono">interrupt()</text>
+                </g>
+
+                <!-- END -->
+                <g id="node-end" data-node="end" class="cursor-pointer transition-all">
+                  <rect x="568" y="135" width="58" height="44" rx="22" class="fill-emerald-100 dark:fill-emerald-950 stroke-emerald-500" stroke-width="2.5" />
+                  <text x="597" y="161" text-anchor="middle" class="fill-emerald-800 dark:fill-emerald-300 text-[11px] font-bold font-mono">END</text>
+                </g>
+              </svg>
+            </div>
+
+            <!-- Etkileşimli HITL (Human-in-the-Loop) Kesme Paneli (Sadece interrupt anında açılır) -->
+            <div id="hitl-panel" class="hidden animate-fade-in rounded-2xl bg-amber-50 dark:bg-amber-950/50 border-2 border-amber-400 dark:border-amber-600 p-4 space-y-3">
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping"></span>
+                  <h4 class="font-bold text-sm text-amber-900 dark:text-amber-200">Grafik Donduruldu — İnsan Onayı Bekleniyor (interrupt)</h4>
+                </div>
+                <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-amber-200/70 dark:bg-amber-900 text-amber-900 dark:text-amber-200">thread: ticket-4092</span>
+              </div>
+              <p class="text-xs text-amber-900/80 dark:text-amber-200/80">
+                Ajan <strong>Fatura #INV-8821</strong> için kredi kartına iade aracı (<code>issue_refund</code>) çağırmak istiyor. Riskli işlem olduğu için grafik yürütmeyi durdurup checkpoint aldı. Tutarı değiştirip onaylayabilir veya reddedebilirsiniz:
+              </p>
+              <div class="flex flex-wrap items-center gap-2.5">
+                <label class="flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-xl border border-amber-300 dark:border-amber-700">
+                  <span>İade Tutarı (TL):</span>
+                  <input id="hitl-amount-input" type="number" value="450" min="50" max="5000" step="50" class="w-20 font-mono font-bold text-slate-900 dark:text-white bg-transparent focus:outline-none border-b border-amber-400" />
+                </label>
+                <button id="hitl-approve-btn" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition">
+                  Onayla &amp; Devam Et (resume)
+                </button>
+                <button id="hitl-reject-btn" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition">
+                  Reddet (İptal)
+                </button>
+              </div>
+            </div>
+
+            <!-- Seçili Düğüm Açıklama & Mikro Kod Kartı -->
+            <div id="node-detail-card" class="rounded-2xl bg-slate-900 text-slate-100 p-4 border border-slate-800 space-y-2">
+              <div class="flex items-center justify-between">
+                <span id="nd-title" class="text-xs font-bold text-indigo-300 uppercase tracking-wider">Düğüm İnceleyici: agent (LLM)</span>
+                <span class="text-[10px] font-mono text-slate-400">Mikro Kod Özeti</span>
+              </div>
+              <p id="nd-desc" class="text-xs text-slate-300 leading-relaxed">
+                Merkezi State içindeki mesaj geçmişini okur; kullanıcıya son yanıtı mı vereceğine yoksa bir araç (tool) mı çağıracağına karar verir. Yalnızca güncellediği alanları döndürür.
+              </p>
+              <pre id="nd-code" class="text-[11px] font-mono text-emerald-300 bg-slate-950/90 p-3 rounded-xl overflow-x-auto border border-slate-800">def call_model(state: AgentState) -> dict:
+    response = llm_with_tools.invoke(state["messages"])
+    return {"messages": [response], "step_count": state["step_count"] + 1}</pre>
+            </div>
+          </div>
+
+          <!-- SAĞ TARAF (5/12): Canlı State JSON + Checkpoint Time Travel + Günlük -->
+          <div class="lg:col-span-5 flex flex-col bg-slate-50/50 dark:bg-slate-950/40">
+            <!-- Sekme Başlıkları -->
+            <div class="flex border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 pt-2 gap-1">
+              <button data-tab="state" class="inspector-tab px-3.5 py-2.5 text-xs font-bold border-b-2 transition">
+                Canlı State (JSON)
+              </button>
+              <button data-tab="checkpoints" class="inspector-tab px-3.5 py-2.5 text-xs font-bold border-b-2 transition flex items-center gap-1.5">
+                Time Travel
+                <span id="cp-count-badge" class="px-1.5 py-0.5 text-[10px] rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300">0</span>
+              </button>
+              <button data-tab="logs" class="inspector-tab px-3.5 py-2.5 text-xs font-bold border-b-2 transition">
+                Süper-Adım Günlüğü
+              </button>
+            </div>
+
+            <!-- Sekme 1: Canlı State -->
+            <div id="tab-state" class="inspector-panel p-4 sm:p-5 flex-1 flex flex-col gap-3 overflow-y-auto max-h-[540px] custom-scroll">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-semibold text-slate-700 dark:text-slate-300">Güncel <code class="font-mono text-indigo-600 dark:text-indigo-400">AgentState</code> Anlık Görüntüsü</span>
+                <span id="state-diff-hint" class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">Henüz değişiklik yok</span>
+              </div>
+              <pre id="live-state-json" class="flex-1 text-xs font-mono leading-relaxed bg-slate-900 text-slate-100 p-4 rounded-2xl overflow-x-auto border border-slate-800 custom-scroll"></pre>
+              <div class="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-900 text-[11px] text-indigo-900 dark:text-indigo-200">
+                <strong>Dikkat:</strong> Her düğüm tüm State'i sıfırdan üretmez; sadece <em>partial update</em> (ör. <code>{"step_count": 2}</code>) döndürür. Reducer'lar bu güncellemeyi mevcut State ile birleştirir.
+              </div>
+            </div>
+
+            <!-- Sekme 2: Checkpoint & Time Travel -->
+            <div id="tab-checkpoints" class="inspector-panel hidden p-4 sm:p-5 flex-1 flex flex-col gap-3 overflow-y-auto max-h-[540px] custom-scroll">
+              <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-900 dark:text-emerald-200">
+                <strong>Time Travel Nasıl Çalışır?</strong> Her süper-adım sonunda Checkpointer durumu kaydeder. Aşağıdaki herhangi bir geçmiş adımda <strong>"Buradan Çatalla"</strong> butonuna basarak akışı geçmişe sarabilir ve yeni bir dalda farklı kararlarla deneyebilirsiniz.
+              </div>
+              <div id="checkpoint-list" class="space-y-2.5">
+                <div class="text-xs text-slate-400 text-center py-8">Henüz checkpoint kaydedilmedi. Simülasyonu ilerletin.</div>
+              </div>
+            </div>
+
+            <!-- Sekme 3: Süper-Adım Günlüğü -->
+            <div id="tab-logs" class="inspector-panel hidden p-4 sm:p-5 flex-1 overflow-y-auto max-h-[540px] custom-scroll">
+              <div id="execution-log-list" class="space-y-2.5">
+                <div class="text-xs text-slate-400 text-center py-8">Çalıştırma günlüğü burada görünecek.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BÖLÜM 3: STATE & REDUCER LABORATUVARI -->
+    <section id="reducer-lab" class="space-y-6 scroll-mt-24">
+      <div>
+        <span class="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Bölüm 03 — En Sık Yapılan Hata</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mt-1">State &amp; Reducer Etkileşimli Laboratuvarı</h2>
+        <p class="text-sm text-slate-600 dark:text-slate-400 mt-1">
+          Ekiplerin en sık düştüğü tuzak, mesaj listesine reducer vermeyip her düğümde eski sohbeti silmektir. Aşağıdan düğüm güncellemesi göndererek 3 farklı reducer davranışını canlı test edin.
+        </p>
+      </div>
+
+      <div class="grid lg:grid-cols-12 gap-6">
+        <!-- Sol Kontroller -->
+        <div class="lg:col-span-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-5">
+          <div>
+            <label class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block mb-2">1. Reducer Stratejisi Seç</label>
+            <div class="grid grid-cols-1 gap-2">
+              <button data-reducer="overwrite" class="reducer-mode-btn text-left p-3 rounded-xl border transition">
+                <div class="font-bold text-xs text-slate-900 dark:text-white flex items-center justify-between">
+                  <span>Varsayılan (Overwrite)</span>
+                  <code class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800">field: list</code>
+                </div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Yeni değer eskisinin tamamen üzerine yazar; geçmiş silinir.</p>
+              </button>
+              <button data-reducer="add" class="reducer-mode-btn text-left p-3 rounded-xl border transition">
+                <div class="font-bold text-xs text-slate-900 dark:text-white flex items-center justify-between">
+                  <span>Liste Birleştirme (Append)</span>
+                  <code class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-300">Annotated[list, operator.add]</code>
+                </div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Eski listeyi korur, gelen öğeleri sona ekler (paralel düğümler için idealdir).</p>
+              </button>
+              <button data-reducer="add_messages" class="reducer-mode-btn text-left p-3 rounded-xl border transition">
+                <div class="font-bold text-xs text-slate-900 dark:text-white flex items-center justify-between">
+                  <span>Kimlik Bazlı Birleştirme</span>
+                  <code class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">add_messages</code>
+                </div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Yeni ID ise sona ekler; aynı ID gelirse ilgili mesajı yerinde günceller!</p>
+              </button>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+            <label class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">2. Düğümden Kısmi Güncelleme Gönder</label>
+            <div class="flex flex-wrap gap-2">
+              <button id="red-send-new" class="flex-1 px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">
+                + Yeni Mesaj Gönder (yeni ID)
+              </button>
+              <button id="red-send-update" class="flex-1 px-3 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold transition">
+                ↻ ID: "m2" Mesajını Düzenle
+              </button>
+            </div>
+            <button id="red-reset" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold transition">
+              Laboratuvarı Sıfırla
+            </button>
+          </div>
+        </div>
+
+        <!-- Sağ Görsel Çıktı -->
+        <div class="lg:col-span-7 rounded-2xl bg-slate-900 text-slate-100 border border-slate-800 p-5 shadow-sm flex flex-col justify-between gap-4">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div>
+              <span class="text-xs font-mono text-indigo-400 font-bold" id="red-active-signature">Annotated[list, add_messages]</span>
+              <h3 class="text-sm font-bold text-white mt-0.5">Bellekteki Güncel State.messages Listesi</h3>
+            </div>
+            <span id="red-action-badge" class="text-[11px] font-mono px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">Başlangıç Durumu</span>
+          </div>
+
+          <div id="red-messages-view" class="space-y-2 flex-1 min-h-[190px]"></div>
+
+          <div class="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-slate-300 flex flex-col gap-1">
+            <span class="text-[10px] uppercase text-slate-500">Son Düğüm Çıktısı (Partial Update)</span>
+            <span id="red-last-input" class="text-sky-300">// Henüz yeni bir düğüm dönüşü gönderilmedi.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BÖLÜM 4: TOPOLOJİLER, ÇOKLU AJAN & BELLEK KATMANLARI -->
+    <section id="topolojiler" class="space-y-6 scroll-mt-24">
+      <div>
+        <span class="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Bölüm 04 — İleri Mimari Desenler</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mt-1">Akış Topolojileri ve Çoklu Ajan (Multi-Agent) Mimarileri</h2>
+        <p class="text-sm text-slate-600 dark:text-slate-400 mt-1">
+          Tek bir ajanın promptu ve araç listesi büyüyüp doğruluk düştüğünde sorumlulukları bölün. Aşağıdaki desenleri seçip akışı görselleştirin.
+        </p>
+      </div>
+
+      <div class="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+        <!-- Desen Sekmeleri -->
+        <div class="flex flex-wrap border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-2 gap-2">
+          <button data-topo="mapreduce" class="topo-tab px-4 py-2.5 rounded-xl text-xs font-bold transition">
+            1. Paralel Dallanma (Send API / Map-Reduce)
+          </button>
+          <button data-topo="supervisor" class="topo-tab px-4 py-2.5 rounded-xl text-xs font-bold transition">
+            2. Supervisor (Yönetici Çoklu Ajan)
+          </button>
+          <button data-topo="swarm" class="topo-tab px-4 py-2.5 rounded-xl text-xs font-bold transition">
+            3. Swarm / Handoff (Command API)
+          </button>
+        </div>
+
+        <div class="grid lg:grid-cols-12 p-5 sm:p-6 gap-6 items-center">
+          <!-- SVG Topoloji Alanı -->
+          <div class="lg:col-span-7 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-4">
+            <div id="topo-svg-container" class="w-full"></div>
+          </div>
+
+          <!-- Açıklama ve Kullanım Rehberi -->
+          <div class="lg:col-span-5 space-y-4">
+            <div>
+              <span id="topo-badge" class="inline-block text-[11px] font-mono font-bold px-2.5 py-1 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 mb-2">Map-Reduce</span>
+              <h3 id="topo-title" class="text-xl font-bold text-slate-900 dark:text-white">Send API ile Dinamik Paralel Dallanma</h3>
+              <p id="topo-desc" class="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-2 leading-relaxed"></p>
+            </div>
+
+            <div class="space-y-2 text-xs">
+              <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/60">
+                <span class="font-bold text-emerald-800 dark:text-emerald-300">Ne Zaman Tercih Edilmeli?</span>
+                <p id="topo-when" class="text-emerald-900/80 dark:text-emerald-200/80 mt-0.5"></p>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-900 text-emerald-300 font-mono text-[11px] overflow-x-auto border border-slate-800">
+                <pre id="topo-code"></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Kısa Vadeli vs Uzun Vadeli Bellek Karşılaştırması -->
+      <div class="grid md:grid-cols-2 gap-6">
+        <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="font-bold text-base text-slate-900 dark:text-white">Kısa Vadeli Bellek (Checkpointer)</h3>
+            <span class="text-[11px] font-mono px-2.5 py-1 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">Thread Kapsamlı</span>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed mb-3">
+            Tek bir oturum (<code class="font-mono text-xs">thread_id</code>) içindeki tüm süper-adımları ve konuşma geçmişini saklar. Hata kurtarma, HITL ve Time Travel bu katmanla çalışır.
+          </p>
+          <div class="flex flex-wrap gap-2 text-[11px] font-mono">
+            <span class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">Geliştirme: MemorySaver</span>
+            <span class="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-semibold">Üretim: PostgresSaver / SqliteSaver</span>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="font-bold text-base text-slate-900 dark:text-white">Uzun Vadeli Bellek (Store)</h3>
+            <span class="text-[11px] font-mono px-2.5 py-1 rounded-full bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300">Oturumlar Arası</span>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed mb-3">
+            Farklı <code class="font-mono text-xs">thread_id</code> oturumları arasında paylaşılan kullanıcı tercihlerini, profilleri veya öğrenilmiş kuralları namespace tabanlı (JSON + vektör arama) saklar.
+          </p>
+          <div class="flex flex-wrap gap-2 text-[11px] font-mono">
+            <span class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">Geliştirme: InMemoryStore</span>
+            <span class="px-2.5 py-1 rounded-lg bg-violet-50 dark:bg-violet-950 text-violet-700 dark:text-violet-300 font-semibold">Üretim: PostgresStore + Semantic Index</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BÖLÜM 5: ÜRETİM KURALLARI, KARAR AĞACI & KONTROL LİSTESİ -->
+    <section id="uretim-kurallari" class="space-y-6 scroll-mt-24">
+      <div>
+        <span class="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Bölüm 05 — Üretim Disiplini</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mt-1">Üretim Ortamı Kuralları ve Hazırlık Kontrolü</h2>
+      </div>
+
+      <!-- 4 Mimari Kural Kartı -->
+      <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="w-8 h-8 rounded-xl bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 flex items-center justify-center font-bold text-sm mb-3">1</div>
+          <h3 class="font-bold text-sm text-slate-900 dark:text-white">Sonsuz Döngü Koruması</h3>
+          <p class="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">LLM hatalı bir araca takılıp kalabilir. Hem State içinde sayaç tutun hem de <code>recursion_limit</code> sınırını mutlaka verin.</p>
+        </div>
+        <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold text-sm mb-3">2</div>
+          <h3 class="font-bold text-sm text-slate-900 dark:text-white">State'i Şişirmeyin</h3>
+          <p class="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">Ham PDF veya dev JSON'ları State içine koymayın; her checkpoint bunları serileştirir. Yalnızca referans ID ve özet saklayın.</p>
+        </div>
+        <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="w-8 h-8 rounded-xl bg-sky-100 dark:bg-sky-950 text-sky-600 dark:text-sky-400 flex items-center justify-center font-bold text-sm mb-3">3</div>
+          <h3 class="font-bold text-sm text-slate-900 dark:text-white">Deterministik İşi Ayırın</h3>
+          <p class="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">Regex, şema doğrulama veya kesin iş kurallarını LLM'e yaptırmayın; ayrı deterministik Python düğümleri yazın.</p>
+        </div>
+        <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold text-sm mb-3">4</div>
+          <h3 class="font-bold text-sm text-slate-900 dark:text-white">Gereksiz Soyutlamadan Kaçının</h3>
+          <p class="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">Akışınız sabit 2-3 adımsa, döngü veya insan onayı yoksa düz fonksiyon çağrılarıyla ilerleyin; boşuna grafik karmaşıklığı eklemeyin.</p>
+        </div>
+      </div>
+
+      <!-- Alt Etkileşimli Araçlar: Karar Ağacı + Üretime Alma Kontrol Listesi -->
+      <div class="grid lg:grid-cols-12 gap-6">
+        <!-- Etkileşimli Karar Ağacı -->
+        <div class="lg:col-span-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4">
+          <div class="space-y-4">
+            <div>
+              <h3 class="font-bold text-base text-slate-900 dark:text-white">Hızlı Karar Aracı: LangGraph Gerekli mi?</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Projeniz için aşağıdaki özellikleri işaretleyin:</p>
+            </div>
+
+            <div class="space-y-2.5 text-xs">
+              <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer hover:border-indigo-400 transition">
+                <span class="font-medium text-slate-800 dark:text-slate-200">Araç çağırma sonrası hata düzeltme / döngü var mı?</span>
+                <input type="checkbox" id="q-cycle" class="decision-q w-4 h-4 accent-indigo-600 rounded" />
+              </label>
+              <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer hover:border-indigo-400 transition">
+                <span class="font-medium text-slate-800 dark:text-slate-200">İnsan onayı (HITL) veya uzun süren kesintili işlem var mı?</span>
+                <input type="checkbox" id="q-hitl" class="decision-q w-4 h-4 accent-indigo-600 rounded" />
+              </label>
+              <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer hover:border-indigo-400 transition">
+                <span class="font-medium text-slate-800 dark:text-slate-200">Birden fazla uzman ajan (Multi-Agent) koordine edilecek mi?</span>
+                <input type="checkbox" id="q-multi" class="decision-q w-4 h-4 accent-indigo-600 rounded" />
+              </label>
+            </div>
+          </div>
+
+          <div id="decision-result" class="p-4 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Mimari Öneri</div>
+            <div id="decision-title" class="font-bold text-sm text-slate-900 dark:text-white mt-0.5">Düz Fonksiyon / Basit Pipeline Yeterli</div>
+            <p id="decision-text" class="text-xs text-slate-600 dark:text-slate-300 mt-1">Döngü, kalıcı duraklatma veya çoklu ajan ihtiyacı yoksa doğrudan LLM SDK çağrıları en az bakım maliyetiyle en temiz sonucu verir.</p>
+          </div>
+        </div>
+
+        <!-- İnteraktif Üretim Kontrol Listesi -->
+        <div class="lg:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-4">
+          <div class="flex items-center justify-between gap-4">
+            <div>
+              <h3 class="font-bold text-base text-slate-900 dark:text-white">Üretime Çıkış (Go-Live) Kontrol Listesi</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Ekip olarak canlıya almadan önce her maddeyi doğrulayın.</p>
+            </div>
+            <div class="text-right">
+              <span id="checklist-score" class="text-lg font-extrabold font-mono text-indigo-600 dark:text-indigo-400">0%</span>
+              <span class="block text-[10px] text-slate-400 uppercase font-bold">Hazırlık</span>
+            </div>
+          </div>
+
+          <!-- İlerleme Çubuğu -->
+          <div class="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+            <div id="checklist-bar" class="h-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all duration-300" style="width: 0%"></div>
+          </div>
+
+          <div class="grid sm:grid-cols-2 gap-2.5 text-xs" id="checklist-items">
+            <label class="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer">
+              <input type="checkbox" class="prod-check mt-0.5 w-4 h-4 accent-emerald-600 rounded" />
+              <span><strong>PostgresSaver</strong> aktif edildi (MemorySaver yalnızca yerelde).</span>
+            </label>
+            <label class="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer">
+              <input type="checkbox" class="prod-check mt-0.5 w-4 h-4 accent-emerald-600 rounded" />
+              <span><code>recursion_limit</code> ve State adım sayacı sınırlandırıldı.</span>
+            </label>
+            <label class="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer">
+              <input type="checkbox" class="prod-check mt-0.5 w-4 h-4 accent-emerald-600 rounded" />
+              <span>Mesaj listesinde <code>add_messages</code> reducer doğrulandı.</span>
+            </label>
+            <label class="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer">
+              <input type="checkbox" class="prod-check mt-0.5 w-4 h-4 accent-emerald-600 rounded" />
+              <span>Yıkıcı/mali araçlar öncesinde <code>interrupt()</code> kapısı var.</span>
+            </label>
+            <label class="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer">
+              <input type="checkbox" class="prod-check mt-0.5 w-4 h-4 accent-emerald-600 rounded" />
+              <span>State içinde ham dosya yok; yalnızca referans ID tutuluyor.</span>
+            </label>
+            <label class="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer">
+              <input type="checkbox" class="prod-check mt-0.5 w-4 h-4 accent-emerald-600 rounded" />
+              <span>Streaming (<code>astream_events</code>) ve izlenebilirlik (tracing) açık.</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="border-t border-slate-200 dark:border-slate-800 py-8 mt-12">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+      <span>LangGraph İnteraktif Ekip Ders Notu &amp; Simülasyon Ortamı</span>
+      <span>Stateful • Cyclic • Human-in-the-Loop • Time Travel</span>
+    </div>
+  </footer>
+
+  <!-- UYGULAMA MANTIĞI (TEK DOSYA JS) -->
+  <script>
+    (function () {
+      'use strict';
+
+      /* =====================================================================
+         1. YARDIMCI ARAÇLAR (TOAST, TEMA, PANO KOPYALAMA)
+         ===================================================================== */
+      function showToast(message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+        const colors = {
+          info: 'bg-slate-900 dark:bg-indigo-600 text-white',
+          success: 'bg-emerald-600 text-white',
+          warning: 'bg-amber-500 text-white',
+          error: 'bg-rose-600 text-white'
+        };
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto animate-fade-in px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2 ${colors[type] || colors.info}`;
+        toast.textContent = message;
+        container.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transition = 'opacity 0.25s ease';
+          setTimeout(() => toast.remove(), 260);
+        }, 2800);
+      }
+
+      // Tema Değiştirici
+      const themeBtn = document.getElementById('theme-toggle');
+      themeBtn.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        const isDark = document.documentElement.classList.contains('dark');
+        showToast(isDark ? 'Karanlık tema etkinleştirildi' : 'Aydınlık tema etkinleştirildi', 'info');
+      });
+
+      // Ekip Özeti Kopyala (document.execCommand kullanarak iFrame uyumluluğu)
+      document.getElementById('copy-summary-btn').addEventListener('click', () => {
+        const summaryText = [
+          'LANGGRAPH EKİP ÖZETİ',
+          '1. Nedir? Pregel süper-adım tabanlı, durumlu (stateful) ve döngüsel (cyclic) ajan orkestrasyon kütüphanesi.',
+          '2. Temel Yapı Taşları: Merkezi State (+ Reducer), Nodes, Edges (Normal / Conditional / Send / Command) ve Checkpointer.',
+          '3. Asıl Değer: Durable execution (çökmeden devam), interrupt() ile Human-in-the-Loop ve Checkpoint üzerinden Time Travel.',
+          '4. Üretim Kuralları: recursion_limit koy, State\'i şişirme, deterministik işi LLM\'e yıkma, PostgresSaver kullan.'
+        ].join('\n');
+
+        try {
+          const textarea = document.createElement('textarea');
+          textarea.value = summaryText;
+          textarea.style.position = 'fixed';
+          textarea.style.opacity = '0';
+          document.body.appendChild(textarea);
+          textarea.select();
+          document.execCommand('copy');
+          document.body.removeChild(textarea);
+          showToast('Ekip ders özeti panoya kopyalandı!', 'success');
+        } catch (err) {
+          showToast('Kopyalama sırasında bir sorun oluştu.', 'error');
+        }
+      });
+
+      /* =====================================================================
+         2. BÖLÜM 1: DAG VS CYCLIC MINI SİMÜLASYON
+         ===================================================================== */
+      let compRunning = false;
+      const runCompBtn = document.getElementById('run-comparison-btn');
+
+      function resetMiniComp() {
+        ['dag-n1', 'dag-n2', 'dag-n3', 'gm-start', 'gm-agent', 'gm-tool', 'gm-end'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.classList.remove('node-active', 'node-hitl');
+        });
+        const dagRect = document.querySelector('#dag-n3 rect');
+        if (dagRect) { dagRect.setAttribute('stroke', '#cbd5e1'); }
+        const dagSub = document.getElementById('dag-n3-sub');
+        if (dagSub) { dagSub.textContent = 'Tek Deneme'; dagSub.setAttribute('fill', '#94a3b8'); }
+
+        const gmToolRect = document.querySelector('#gm-tool rect');
+        if (gmToolRect) { gmToolRect.setAttribute('stroke', '#cbd5e1'); }
+        const gmToolSub = document.getElementById('gm-tool-sub');
+        if (gmToolSub) { gmToolSub.textContent = 'Deneme: 0'; gmToolSub.setAttribute('fill', '#94a3b8'); }
+
+        const loopEdge = document.getElementById('gm-e-loop');
+        if (loopEdge) { loopEdge.setAttribute('stroke', '#94a3b8'); loopEdge.classList.remove('edge-active'); }
+        const endEdge = document.getElementById('gm-e-end');
+        if (endEdge) { endEdge.setAttribute('stroke', '#94a3b8'); endEdge.classList.remove('edge-active'); }
+      }
+
+      runCompBtn.addEventListener('click', () => {
+        if (compRunning) return;
+        compRunning = true;
+        resetMiniComp();
+
+        const dagStatus = document.getElementById('dag-status');
+        const dagLog = document.getElementById('dag-log');
+        const gmStatus = document.getElementById('graph-mini-status');
+        const gmLog = document.getElementById('graph-mini-log');
+
+        // Adım 1
+        dagStatus.textContent = 'Çalışıyor...';
+        gmStatus.textContent = 'Süper-Adım 1';
+        document.getElementById('dag-n1').classList.add('node-active');
+        document.getElementById('gm-start').classList.add('node-active');
+        dagLog.textContent = '1) Prompt hazırlandı -> LLM çağrılıyor.';
+        gmLog.textContent = '1) START -> Agent merkezi State okudu.';
+
+        setTimeout(() => {
+          document.getElementById('dag-n1').classList.remove('node-active');
+          document.getElementById('dag-n2').classList.add('node-active');
+          document.getElementById('gm-start').classList.remove('node-active');
+          document.getElementById('gm-agent').classList.add('node-active');
+          dagLog.textContent = '2) LLM yanlış tarih formatıyla API çağırdı ("12/99").';
+          gmLog.textContent = '2) Agent araç çağrısı üretti ("12/99").';
+        }, 850);
+
+        setTimeout(() => {
+          document.getElementById('dag-n2').classList.remove('node-active');
+          document.getElementById('dag-n3').classList.add('node-hitl');
+          document.querySelector('#dag-n3 rect').setAttribute('stroke', '#f43f5e');
+          document.getElementById('dag-n3-sub').textContent = '400 Bad Request!';
+          document.getElementById('dag-n3-sub').setAttribute('fill', '#f43f5e');
+          dagStatus.textContent = 'Başarısız (Çöktü)';
+          dagLog.textContent = '3) HATA! Geri dönüş kenarı olmadığı için zincir sonlandı.';
+
+          document.getElementById('gm-agent').classList.remove('node-active');
+          document.getElementById('gm-tool').classList.add('node-hitl');
+          document.querySelector('#gm-tool rect').setAttribute('stroke', '#f59e0b');
+          document.getElementById('gm-tool-sub').textContent = 'Deneme 1: Hata';
+          document.getElementById('gm-tool-sub').setAttribute('fill', '#f59e0b');
+          gmStatus.textContent = 'Geri Besleme';
+          gmLog.textContent = '3) Tool 400 hatasını State içine yazdı -> Döngü kenarı devrede!';
+        }, 1750);
+
+        setTimeout(() => {
+          document.getElementById('gm-tool').classList.remove('node-hitl');
+          const loopEdge = document.getElementById('gm-e-loop');
+          loopEdge.setAttribute('stroke', '#6366f1');
+          loopEdge.classList.add('edge-active');
+          document.getElementById('gm-agent').classList.add('node-active');
+          gmStatus.textContent = 'Kendini Düzeltiyor';
+          gmLog.textContent = '4) Agent hatayı okudu, formatı "2026-12-17" olarak düzeltti.';
+        }, 2800);
+
+        setTimeout(() => {
+          const loopEdge = document.getElementById('gm-e-loop');
+          loopEdge.classList.remove('edge-active');
+          document.getElementById('gm-agent').classList.remove('node-active');
+          document.getElementById('gm-tool').classList.add('node-active');
+          document.querySelector('#gm-tool rect').setAttribute('stroke', '#10b981');
+          document.getElementById('gm-tool-sub').textContent = 'Deneme 2: 200 OK';
+          document.getElementById('gm-tool-sub').setAttribute('fill', '#10b981');
+          gmStatus.textContent = 'Başarılı';
+          gmLog.textContent = '5) Tool 200 OK döndü -> Agent nihai yanıtla END noktasına geçti.';
+        }, 3800);
+
+        setTimeout(() => {
+          document.getElementById('gm-tool').classList.remove('node-active');
+          const endEdge = document.getElementById('gm-e-end');
+          endEdge.setAttribute('stroke', '#10b981');
+          document.getElementById('gm-end').classList.add('node-active');
+          compRunning = false;
+        }, 4600);
+      });
+
+      /* =====================================================================
+         3. BÖLÜM 2: ANA LANGGRAPH SÜPER-ADIM, HITL & TIME TRAVEL SİMÜLATÖRÜ
+         ===================================================================== */
+
+      // Düğüm Açıklamaları ve Mikro Kodlar
+      const NODE_DETAILS = {
+        start: {
+          title: 'Düğüm İnceleyici: START (Giriş Noktası)',
+          desc: 'Grafiğin başlangıç sanal düğümüdür. Kullanıcı girdisini ve thread_id yapılandırmasını alıp ilk süper-adımı başlatır.',
+          code: 'builder.add_edge(START, "agent")\napp.invoke({"messages": [("user", "...")], "step_count": 0}, config=config)'
+        },
+        agent: {
+          title: 'Düğüm İnceleyici: agent (LLM Karar Düğümü)',
+          desc: 'Merkezi State içindeki mesaj geçmişini okur; kullanıcıya son yanıtı mı vereceğine yoksa bir araç (tool) mı çağıracağına karar verir. Yalnızca değiştirdiği alanları döndürür.',
+          code: 'def call_model(state: AgentState) -> dict:\n    response = llm_with_tools.invoke(state["messages"])\n    return {"messages": [response], "step_count": state["step_count"] + 1}'
+        },
+        router: {
+          title: 'Yönlendirici: should_continue (Conditional Edge)',
+          desc: 'Deterministik bir yönlendirme fonksiyonudur. LLM çağrısı yapmaz! State içindeki step_count limitini ve tool_calls alanını kontrol ederek sonraki düğümün adını döndürür.',
+          code: 'def should_continue(state: AgentState) -> str:\n    if state["step_count"] >= limit: return END\n    if needs_human_approval(state): return "hitl"\n    return "tools" if has_tool_calls(state) else END'
+        },
+        tools: {
+          title: 'Düğüm İnceleyici: tools (Araç Yürütme)',
+          desc: 'LLM tarafından talep edilen harici API veya veritabanı fonksiyonlarını çalıştırır. Dönen sonucu (başarılı veri veya hata mesajı) ToolMessage olarak State\'e ekler.',
+          code: 'def execute_tools(state: AgentState) -> dict:\n    calls = state["messages"][-1].tool_calls\n    outputs = run_tools(calls)\n    return {"messages": outputs}'
+        },
+        hitl: {
+          title: 'Düğüm İnceleyici: HITL Gate (interrupt)',
+          desc: 'Finansal iade veya veri silme gibi riskli adımlarda interrupt() çağırarak grafiği güvenle dondurur. Checkpointer durumu diske yazar; insan onayı geldiğinde aynı thread_id ile devam eder.',
+          code: 'def approval_gate(state: AgentState) -> Command:\n    decision = interrupt({"action": "issue_refund", "amount": state["refund_amount"]})\n    if decision["approved"]: return Command(goto="tools", update={"refund_amount": decision["amount"]})\n    return Command(goto="agent", update={"status": "rejected_by_human"})'
+        },
+        end: {
+          title: 'Düğüm İnceleyici: END (Çıkış Noktası)',
+          desc: 'Grafik yürütmesinin tamamlandığını belirtir. Nihai State nesnesi çağıran uygulamaya döndürülür ve son checkpoint saklanır.',
+          code: 'builder.add_conditional_edges("agent", should_continue, {"tools": "tools", END: END})'
+        }
+      };
+
+      // Düğüme tıklama dinleyicileri
+      document.querySelectorAll('#main-graph-svg [data-node]').forEach(g => {
+        g.addEventListener('click', () => {
+          const key = g.getAttribute('data-node');
+          const info = NODE_DETAILS[key];
+          if (!info) return;
+          document.getElementById('nd-title').textContent = info.title;
+          document.getElementById('nd-desc').textContent = info.desc;
+          document.getElementById('nd-code').textContent = info.code;
+          showToast(`${key.toUpperCase()} düğümü inceleniyor`, 'info');
+        });
+      });
+
+      // Senaryo Tanımları
+      const SCENARIOS = {
+        invoice_hitl: {
+          title: 'Senaryo 1: Fatura Sorgulama ve İade Onayı (HITL + Döngü)',
+          desc: 'Kullanıcı fazla kesilen faturasını sorgulatıp iade ister. Ajan önce faturayı çeker, iade çağrısında interrupt() ile insan onayına düşer. Tutarı değiştirip onaylayabilir veya reddedebilirsiniz.',
+          initialState: {
+            thread_id: 'ticket-4092',
+            step_count: 0,
+            status: 'initialized',
+            invoice_id: null,
+            refund_amount: null,
+            messages: [
+              { id: 'm1', role: 'user', content: 'Son faturam #INV-8821 fazla kesilmiş, kontrol edip 450 TL iade yapar mısın?' }
+            ]
+          }
+        },
+        self_correct: {
+          title: 'Senaryo 2: Araç Hatasında Kendini Düzeltme (Self-Correction)',
+          desc: 'Ajan ilk denemede hatalı müşteri koduyla API çağırır. Tool hata mesajını State\'e yazar, döngü kenarı akışı Agent\'a döndürür ve ajan doğru parametreyle tekrar deneyip başarır.',
+          initialState: {
+            thread_id: 'sync-1044',
+            step_count: 0,
+            status: 'initialized',
+            retry_fixed: false,
+            messages: [
+              { id: 'm1', role: 'user', content: 'Müşteri ACME-TR için aktif abonelik kotasını getir.' }
+            ]
+          }
+        },
+        recursion_guard: {
+          title: 'Senaryo 3: Sonsuz Döngü ve Recursion Limit Koruması',
+          desc: 'Harici ödeme servisi sürekli 503 Timeout döndürür. Ajan tekrar denemeye çalışır; ancak recursion_limit dolduğunda Router devre kesiciyi açıp akışı güvenle END noktasına çeker.',
+          initialState: {
+            thread_id: 'guard-9910',
+            step_count: 0,
+            status: 'initialized',
+            api_failures: 0,
+            messages: [
+              { id: 'm1', role: 'user', content: 'Ödeme ağ geçidinden güncel bakiye raporunu çek.' }
+            ]
+          }
+        }
+      };
+
+      // Simülatör Durum Makinesi Değişkenleri
+      let sim = {
+        scenarioKey: 'invoice_hitl',
+        branchName: 'main',
+        branchCounter: 1,
+        phase: 'ready', // ready | running | paused_hitl | completed
+        currentNode: 'start',
+        activeEdge: null,
+        stepIndex: 0,
+        state: {},
+        lastChangedKeys: [],
+        checkpoints: [],
+        logs: [],
+        autoTimer: null
+      };
+
+      function deepClone(obj) {
+        return JSON.parse(JSON.stringify(obj));
+      }
+
+      function stopAutoPlay() {
+        if (sim.autoTimer) {
+          clearInterval(sim.autoTimer);
+          sim.autoTimer = null;
+        }
+        document.getElementById('play-label').textContent = 'Otomatik Oynat';
+      }
+
+      function initScenario(key) {
+        stopAutoPlay();
+        sim.scenarioKey = key;
+        sim.branchName = 'main';
+        sim.branchCounter = 1;
+        sim.phase = 'ready';
+        sim.currentNode = 'start';
+        sim.activeEdge = null;
+        sim.stepIndex = 0;
+        sim.state = deepClone(SCENARIOS[key].initialState);
+        sim.lastChangedKeys = [];
+        sim.checkpoints = [];
+        sim.logs = [];
+
+        // Senaryo buton stilleri
+        document.querySelectorAll('.scenario-btn').forEach(btn => {
+          const active = btn.getAttribute('data-scenario') === key;
+          btn.className = active
+            ? 'scenario-btn px-3.5 py-2 rounded-xl text-xs font-bold transition border bg-indigo-600 text-white border-indigo-600 shadow-sm'
+            : 'scenario-btn px-3.5 py-2 rounded-xl text-xs font-semibold transition border bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-indigo-400';
+        });
+
+        document.getElementById('scenario-title').textContent = SCENARIOS[key].title;
+        document.getElementById('scenario-desc').textContent = SCENARIOS[key].desc;
+        document.getElementById('hitl-panel').classList.add('hidden');
+        document.getElementById('hitl-amount-input').value = 450;
+
+        // İlk checkpoint (#0)
+        saveCheckpoint('START', 'Başlangıç durumu (Initial State)');
+        renderSimulator();
+      }
+
+      function saveCheckpoint(nodeLabel, summary) {
+        const cpId = `cp_${sim.branchName}_${String(sim.checkpoints.length).padStart(2, '0')}`;
+        sim.checkpoints.push({
+          id: cpId,
+          branch: sim.branchName,
+          stepIndex: sim.stepIndex,
+          node: sim.currentNode,
+          nodeLabel,
+          summary,
+          phase: sim.phase,
+          stateSnapshot: deepClone(sim.state),
+          timestamp: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        });
+      }
+
+      function pushLog(nodeLabel, detail, badgeType = 'indigo') {
+        sim.logs.unshift({
+          step: sim.stepIndex,
+          branch: sim.branchName,
+          nodeLabel,
+          detail,
+          badgeType,
+          time: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        });
+      }
+
+      // Bir Pregel Süper-Adımı İlerlet
+      function executeNextSuperStep() {
+        if (sim.phase === 'completed' || sim.phase === 'paused_hitl') return;
+        sim.phase = 'running';
+        const limit = parseInt(document.getElementById('sim-limit-input').value, 10) || 5;
+
+        if (sim.scenarioKey === 'invoice_hitl') {
+          runInvoiceHitlStep(limit);
+        } else if (sim.scenarioKey === 'self_correct') {
+          runSelfCorrectStep(limit);
+        } else if (sim.scenarioKey === 'recursion_guard') {
+          runRecursionGuardStep(limit);
+        }
+
+        renderSimulator();
+      }
+
+      // Senaryo 1 Mantığı: Fatura & HITL
+      function runInvoiceHitlStep(limit) {
+        const s = sim.state;
+        sim.stepIndex += 1;
+
+        if (sim.currentNode === 'start') {
+          sim.activeEdge = 'edge-start-agent';
+          sim.currentNode = 'agent';
+          s.step_count += 1;
+          s.status = 'planning_query';
+          s.messages.push({ id: `m${s.messages.length + 1}`, role: 'assistant', tool_call: 'get_invoice("#INV-8821")' });
+          sim.lastChangedKeys = ['step_count', 'status', 'messages'];
+          pushLog('agent', 'LLM fatura detayını görmek için get_invoice("#INV-8821") aracını çağırmaya karar verdi.');
+          saveCheckpoint('agent', 'Fatura sorgulama aracı talep edildi');
+          return;
+        }
+
+        if (sim.currentNode === 'agent') {
+          sim.activeEdge = 'edge-agent-router';
+          sim.currentNode = 'router';
+          sim.lastChangedKeys = [];
+          if (s.step_count >= limit) {
+            pushLog('router', `step_count (${s.step_count}) >= recursion_limit (${limit}). Güvenlik gereği END seçilecek.`, 'rose');
+            saveCheckpoint('router', 'Limit kontrolü tetiklendi');
+            return;
+          }
+          const lastMsg = s.messages[s.messages.length - 1];
+          if (lastMsg.tool_call === 'get_invoice("#INV-8821")') {
+            pushLog('router', 'Güvenli okuma aracı tespit edildi -> "tools" düğümüne yönlendiriliyor.');
+            saveCheckpoint('router', 'Yönlendirme: tools (okuma)');
+          } else if (lastMsg.tool_call && lastMsg.tool_call.startsWith('issue_refund')) {
+            pushLog('router', 'Riskli finansal işlem (issue_refund) tespit edildi -> "hitl" onay kapısına yönlendiriliyor!', 'amber');
+            saveCheckpoint('router', 'Yönlendirme: HITL Onay Kapısı');
+          } else {
+            pushLog('router', 'Yeni araç çağrısı yok -> Akış END noktasına yönlendiriliyor.', 'emerald');
+            saveCheckpoint('router', 'Yönlendirme: END');
+          }
+          return;
+        }
+
+        if (sim.currentNode === 'router') {
+          if (s.step_count >= limit) {
+            sim.activeEdge = 'edge-router-end';
+            sim.currentNode = 'end';
+            sim.phase = 'completed';
+            s.status = 'stopped_by_limit';
+            sim.lastChangedKeys = ['status'];
+            pushLog('END', 'Recursion limit nedeniyle akış güvenle sonlandırıldı.', 'rose');
+            saveCheckpoint('END', 'Limit nedeniyle durduruldu');
+            stopAutoPlay();
+            return;
+          }
+          const lastMsg = s.messages[s.messages.length - 1];
+          if (lastMsg.tool_call === 'get_invoice("#INV-8821")') {
+            sim.activeEdge = 'edge-router-tools';
+            sim.currentNode = 'tools';
+            s.invoice_id = 'INV-8821';
+            s.refund_amount = 450;
+            s.status = 'invoice_verified';
+            s.messages.push({ id: `m${s.messages.length + 1}`, role: 'tool', content: 'Fatura #INV-8821: 1.450 TL çekilmiş (fazla tahsilat: 450 TL).' });
+            sim.lastChangedKeys = ['invoice_id', 'refund_amount', 'status', 'messages'];
+            pushLog('tools', 'Veritabanından fatura doğrulandı: 450 TL fazla tahsilat bulundu.', 'sky');
+            saveCheckpoint('tools', 'Fatura verisi State\'e eklendi');
+            return;
+          }
+          if (lastMsg.tool_call && lastMsg.tool_call.startsWith('issue_refund')) {
+            sim.activeEdge = 'edge-router-hitl';
+            sim.currentNode = 'hitl';
+            sim.phase = 'paused_hitl';
+            s.status = 'awaiting_human_approval';
+            sim.lastChangedKeys = ['status'];
+            pushLog('HITL Gate', 'interrupt() çalıştı! Grafik donduruldu, insan onayı bekleniyor.', 'amber');
+            saveCheckpoint('HITL Gate', 'interrupt() — Onay bekleniyor');
+            stopAutoPlay();
+            document.getElementById('hitl-amount-input').value = s.refund_amount || 450;
+            showToast('Grafik interrupt() ile duraklatıldı! İnsan onayı bekleniyor.', 'warning');
+            return;
+          }
+          // Bitir
+          sim.activeEdge = 'edge-router-end';
+          sim.currentNode = 'end';
+          sim.phase = 'completed';
+          s.status = s.status === 'rejected_by_human' ? 'completed_without_refund' : 'completed';
+          sim.lastChangedKeys = ['status'];
+          pushLog('END', 'İş akışı başarıyla tamamlandı ve son checkpoint saklandı.', 'emerald');
+          saveCheckpoint('END', 'Akış tamamlandı');
+          stopAutoPlay();
+          return;
+        }
+
+        if (sim.currentNode === 'tools') {
+          sim.activeEdge = 'edge-tools-agent';
+          sim.currentNode = 'agent';
+          s.step_count += 1;
+          if (s.status === 'invoice_verified') {
+            s.status = 'requesting_refund';
+            s.messages.push({ id: `m${s.messages.length + 1}`, role: 'assistant', tool_call: `issue_refund("INV-8821", ${s.refund_amount})` });
+            sim.lastChangedKeys = ['step_count', 'status', 'messages'];
+            pushLog('agent', `Döngü kenarıyla Agent'a dönüldü. LLM ${s.refund_amount} TL iade aracını çağırmak istiyor.`);
+            saveCheckpoint('agent', 'İade aracı talep edildi');
+          } else {
+            s.status = 'final_answer_ready';
+            s.messages.push({ id: `m${s.messages.length + 1}`, role: 'assistant', content: `Onayınızla #INV-8821 faturası için ${s.refund_amount} TL iadeniz gerçekleştirildi.` });
+            sim.lastChangedKeys = ['step_count', 'status', 'messages'];
+            pushLog('agent', 'İade çıktısı okundu; kullanıcıya nihai onay mesajı üretildi.', 'emerald');
+            saveCheckpoint('agent', 'Nihai yanıt oluşturuldu');
+          }
+        }
+      }
+
+      // HITL Onay / Red İşleyicileri
+      document.getElementById('hitl-approve-btn').addEventListener('click', () => {
+        if (sim.phase !== 'paused_hitl') return;
+        const editedAmount = parseInt(document.getElementById('hitl-amount-input').value, 10) || 450;
+        const s = sim.state;
+        sim.stepIndex += 1;
+        sim.phase = 'running';
+        sim.activeEdge = 'edge-hitl-tools';
+        sim.currentNode = 'tools';
+        s.refund_amount = editedAmount;
+        s.status = 'refund_executed';
+        s.messages.push({ id: `m${s.messages.length + 1}`, role: 'tool', content: `İade BAŞARILI: #INV-8821 için ${editedAmount} TL karta aktarıldı (İnsan onaylı).` });
+        sim.lastChangedKeys = ['refund_amount', 'status', 'messages'];
+        pushLog('tools', `Command(resume) ile devam edildi! ${editedAmount} TL iade gerçekleştirildi.`, 'emerald');
+        saveCheckpoint('tools', `Onaylandı & ${editedAmount} TL iade edildi`);
+        showToast(`İade (${editedAmount} TL) onaylandı, grafik devam ediyor.`, 'success');
+        renderSimulator();
+      });
+
+      document.getElementById('hitl-reject-btn').addEventListener('click', () => {
+        if (sim.phase !== 'paused_hitl') return;
+        const s = sim.state;
+        sim.stepIndex += 1;
+        sim.phase = 'running';
+        sim.activeEdge = 'edge-hitl-agent';
+        sim.currentNode = 'agent';
+        s.step_count += 1;
+        s.status = 'rejected_by_human';
+        s.messages.push({ id: `m${s.messages.length + 1}`, role: 'assistant', content: 'Operatör onayı reddedildiği için iade işlemi iptal edildi. Destek ekibi sizinle iletişime geçecektir.' });
+        sim.lastChangedKeys = ['step_count', 'status', 'messages'];
+        pushLog('agent', 'İnsan onayı REDDEDİLDİ! Kontrol güvenli iptal mesajı için Agent\'a geri döndü.', 'rose');
+        saveCheckpoint('agent', 'İade reddedildi, iptal yanıtı');
+        showToast('İşlem reddedildi; akış güvenli çıkışa yönlendirildi.', 'warning');
+        renderSimulator();
+      });
+
+      // Senaryo 2 Mantığı: Self-Correction
+      function runSelfCorrectStep(limit) {
+        const s = sim.state;
+        sim.stepIndex += 1;
+
+        if (sim.currentNode === 'start') {
+          sim.activeEdge = 'edge-start-agent';
+          sim.currentNode = 'agent';
+          s.step_count += 1;
+          s.status = 'first_attempt';
+          s.messages.push({ id: `m${s.messages.length + 1}`, role: 'assistant', tool_call: 'get_quota(org="ACME-TR")' });
+          sim.lastChangedKeys = ['step_count', 'status', 'messages'];
+          pushLog('agent', 'LLM ilk denemede tireli kodla ("ACME-TR") kota aracını çağırdı.');
+          saveCheckpoint('agent', '1. deneme araç çağrısı');
+          return;
+        }
+        if (sim.currentNode === 'agent') {
+          sim.activeEdge = 'edge-agent-router';
+          sim.currentNode = 'router';
+          sim.lastChangedKeys = [];
+          const last = s.messages[s.messages.length - 1];
+          if (s.step_count >= limit) {
+            pushLog('router', 'Limit doldu -> END.', 'rose');
+          } else if (last.tool_call) {
+            pushLog('router', 'Araç çağrısı algılandı -> "tools" düğümüne geçiliyor.');
+          } else {
+            pushLog('router', 'Nihai yanıt hazır -> END.', 'emerald');
+          }
+          saveCheckpoint('router', 'Koşullu yönlendirme');
+          return;
+        }
+        if (sim.currentNode === 'router') {
+          const last = s.messages[s.messages.length - 1];
+          if (s.step_count >= limit || !last.tool_call) {
+            sim.activeEdge = 'edge-router-end';
+            sim.currentNode = 'end';
+            sim.phase = 'completed';
+            s.status = 'completed';
+            sim.lastChangedKeys = ['status'];
+            pushLog('END', 'Kendi kendini düzelten döngü başarıyla tamamlandı!', 'emerald');
+            saveCheckpoint('END', 'Tamamlandı');
+            stopAutoPlay();
+            return;
+          }
+          sim.activeEdge = 'edge-router-tools';
+          sim.currentNode = 'tools';
+          if (!s.retry_fixed) {
+            s.status = 'tool_error';
+            s.messages.push({ id: `m${s.messages.length + 1}`, role: 'tool', content: 'HATA 422: org parametresi yalnızca alt çizgi (_) kabul eder. Örnek: ACME_TR' });
+            sim.lastChangedKeys = ['status', 'messages'];
+            pushLog('tools', 'API 422 doğrulama hatası döndürdü ve hatayı State\'e yazdı.', 'amber');
+            saveCheckpoint('tools', '422 Doğrulama Hatası');
+          } else {
+            s.status = 'quota_loaded';
+            s.messages.push({ id: `m${s.messages.length + 1}`, role: 'tool', content: '200 OK: ACME_TR kotası %68 kullanımda (340K / 500K token).' });
+            sim.lastChangedKeys = ['status', 'messages'];
+            pushLog('tools', 'Düzeltilmiş parametre ile API 200 OK döndü!', 'emerald');
+            saveCheckpoint('tools', 'Başarılı API yanıtı');
+          }
+          return;
+        }
+        if (sim.currentNode === 'tools') {
+          sim.activeEdge = 'edge-tools-agent';
+          sim.currentNode = 'agent';
+          s.step_count += 1;
+          if (s.status === 'tool_error') {
+            s.retry_fixed = true;
+            s.status = 'retrying_fixed';
+            s.messages.push({ id: `m${s.messages.length + 1}`, role: 'assistant', tool_call: 'get_quota(org="ACME_TR")' });
+            sim.lastChangedKeys = ['step_count', 'retry_fixed', 'status', 'messages'];
+            pushLog('agent', 'Agent hatayı okudu, "ACME-TR" yerine "ACME_TR" yazarak tekrar deniyor!', 'indigo');
+            saveCheckpoint('agent', 'Parametre düzeltildi (Retry)');
+          } else {
+            s.status = 'final_answer_ready';
+            s.messages.push({ id: `m${s.messages.length + 1}`, role: 'assistant', content: 'ACME_TR kurumunun aktif kotası %68 dolulukta (340K / 500K).' });
+            sim.lastChangedKeys = ['step_count', 'status', 'messages'];
+            pushLog('agent', 'Veri başarıyla özetlendi.', 'emerald');
+            saveCheckpoint('agent', 'Nihai yanıt üretildi');
+          }
+        }
+      }
+
+      // Senaryo 3 Mantığı: Recursion Limit Koruması
+      function runRecursionGuardStep(limit) {
+        const s = sim.state;
+        sim.stepIndex += 1;
+
+        if (sim.currentNode === 'start') {
+          sim.activeEdge = 'edge-start-agent';
+          sim.currentNode = 'agent';
+          s.step_count += 1;
+          s.status = 'calling_gateway';
+          s.messages.push({ id: `m${s.messages.length + 1}`, role: 'assistant', tool_call: 'fetch_balance()' });
+          sim.lastChangedKeys = ['step_count', 'status', 'messages'];
+          pushLog('agent', 'LLM bakiye servisini çağırıyor (Deneme 1).');
+          saveCheckpoint('agent', 'Çağrı #1');
+          return;
+        }
+        if (sim.currentNode === 'agent') {
+          sim.activeEdge = 'edge-agent-router';
+          sim.currentNode = 'router';
+          sim.lastChangedKeys = [];
+          if (s.step_count >= limit) {
+            pushLog('router', `DEVRE KESİCİ! step_count (${s.step_count}) >= recursion_limit (${limit}). Döngü kırılıyor -> END!`, 'rose');
+            saveCheckpoint('router', 'Devre kesici (Limit Aşıldı)');
+          } else {
+            pushLog('router', `step_count (${s.step_count}/${limit}) sınır içinde -> "tools" düğümüne geçiliyor.`);
+            saveCheckpoint('router', `Limit kontrolü (${s.step_count}/${limit})`);
+          }
+          return;
+        }
+        if (sim.currentNode === 'router') {
+          if (s.step_count >= limit) {
+            sim.activeEdge = 'edge-router-end';
+            sim.currentNode = 'end';
+            sim.phase = 'completed';
+            s.status = 'circuit_breaker_triggered';
+            s.messages.push({ id: `m${s.messages.length + 1}`, role: 'system', content: `Recursion limit (${limit}) aşıldı. Sonsuz döngü ve maliyet patlaması engellendi.` });
+            sim.lastChangedKeys = ['status', 'messages'];
+            pushLog('END', 'Sonsuz döngü önlendi; grafik kontrollü hata mesajıyla sonlandı.', 'rose');
+            saveCheckpoint('END', 'Güvenli durdurma');
+            stopAutoPlay();
+            showToast(`Recursion limit (${limit}) sonsuz döngüyü başarıyla durdurdu!`, 'warning');
+            return;
+          }
+          sim.activeEdge = 'edge-router-tools';
+          sim.currentNode = 'tools';
+          s.api_failures += 1;
+          s.status = 'gateway_timeout';
+          s.messages.push({ id: `m${s.messages.length + 1}`, role: 'tool', content: `503 Service Unavailable (Hata #${s.api_failures})` });
+          sim.lastChangedKeys = ['api_failures', 'status', 'messages'];
+          pushLog('tools', `Ödeme servisi yine 503 Timeout verdi (Toplam hata: ${s.api_failures}).`, 'amber');
+          saveCheckpoint('tools', `503 Timeout (#${s.api_failures})`);
+          return;
+        }
+        if (sim.currentNode === 'tools') {
+          sim.activeEdge = 'edge-tools-agent';
+          sim.currentNode = 'agent';
+          s.step_count += 1;
+          s.messages.push({ id: `m${s.messages.length + 1}`, role: 'assistant', tool_call: 'fetch_balance()' });
+          sim.lastChangedKeys = ['step_count', 'messages'];
+          pushLog('agent', `LLM inatla tekrar fetch_balance() deniyor (step_count: ${s.step_count}).`);
+          saveCheckpoint('agent', `Tekrar deneme (#${s.step_count})`);
+        }
+      }
+
+      // Time Travel: Geçmiş Checkpoint'ten Çatallama
+      function forkFromCheckpoint(cpIndex) {
+        stopAutoPlay();
+        const cp = sim.checkpoints[cpIndex];
+        if (!cp) return;
+        sim.branchCounter += 1;
+        sim.branchName = `fork-${sim.branchCounter}`;
+        sim.state = deepClone(cp.stateSnapshot);
+        sim.currentNode = cp.node;
+        sim.stepIndex = cp.stepIndex;
+        sim.phase = cp.phase === 'completed' ? 'completed' : (cp.phase === 'paused_hitl' ? 'paused_hitl' : 'running');
+        sim.activeEdge = null;
+        sim.lastChangedKeys = [];
+        // Seçilen checkpoint sonrası geçmişi kesip yeni dalı başlat
+        sim.checkpoints = sim.checkpoints.slice(0, cpIndex + 1);
+        pushLog('TIME TRAVEL', `${cp.id} noktasından "${sim.branchName}" dalı çatallandı! State geçmişe sarıldı.`, 'emerald');
+        showToast(`Time Travel: ${cp.id} üzerinden "${sim.branchName}" dalı oluşturuldu!`, 'success');
+        renderSimulator();
+      }
+
+      // JSON Renklendirme & Değişen Alan Vurgusu
+      function renderHighlightedJson(obj, changedKeys) {
+        const jsonStr = JSON.stringify(obj, null, 2);
+        return jsonStr
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          .split('\n')
+          .map(line => {
+            const keyMatch = line.match(/^\s*"([^"]+)":/);
+            const isChanged = keyMatch && changedKeys.includes(keyMatch[1]);
+            const formatted = line
+              .replace(/"([^"]+)":/g, '<span class="text-sky-300">"$1"</span>:')
+              .replace(/: "([^"]*)"/g, ': <span class="text-emerald-300">"$1"</span>')
+              .replace(/: (\d+)/g, ': <span class="text-amber-300">$1</span>')
+              .replace(/: (true|false|null)/g, ': <span class="text-violet-300">$1</span>');
+            if (isChanged) {
+              return `<span class="block bg-emerald-500/20 border-l-2 border-emerald-400 pl-2 -ml-2 rounded-r">${formatted}</span>`;
+            }
+            return formatted;
+          })
+          .join('\n');
+      }
+
+      // Simülatör Arayüzünü Güncelle
+      function renderSimulator() {
+        // 1. SVG Düğümlerini Güncelle
+        const nodeIds = ['start', 'agent', 'router', 'tools', 'hitl', 'end'];
+        nodeIds.forEach(id => {
+          const el = document.getElementById(`node-${id}`);
+          if (!el) return;
+          el.classList.remove('node-active', 'node-hitl');
+          if (id === sim.currentNode) {
+            el.classList.add(id === 'hitl' && sim.phase === 'paused_hitl' ? 'node-hitl' : 'node-active');
+          }
+        });
+
+        // 2. SVG Kenarlarını Güncelle
+        const edgeIds = ['edge-start-agent', 'edge-agent-router', 'edge-router-tools', 'edge-router-hitl', 'edge-hitl-tools', 'edge-hitl-agent', 'edge-tools-agent', 'edge-router-end'];
+        edgeIds.forEach(id => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.classList.remove('edge-active');
+          el.setAttribute('stroke', '#94a3b8');
+          el.setAttribute('marker-end', 'url(#m-default)');
+          if (id === sim.activeEdge) {
+            el.classList.add('edge-active');
+            const isHitl = id.includes('hitl');
+            const isEnd = id.includes('end');
+            el.setAttribute('stroke', isHitl ? '#f59e0b' : (isEnd ? '#10b981' : '#6366f1'));
+            el.setAttribute('marker-end', isHitl ? 'url(#m-amber)' : (isEnd ? 'url(#m-emerald)' : 'url(#m-active)'));
+          }
+        });
+
+        // 3. SVG Alt State Özeti
+        document.getElementById('svg-state-summary').textContent =
+          `step_count: ${sim.state.step_count} | msgs: ${sim.state.messages.length} | cp: #${Math.max(0, sim.checkpoints.length - 1)}`;
+
+        // 4. Rozetler ve Buton Durumları
+        document.getElementById('sim-branch-badge').textContent = sim.branchName;
+        const phaseBadge = document.getElementById('sim-phase-badge');
+        const phaseMap = {
+          ready: { text: 'Başlamaya Hazır', cls: 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300' },
+          running: { text: `Süper-Adım #${sim.stepIndex} (${sim.currentNode})`, cls: 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300' },
+          paused_hitl: { text: 'Duraklatıldı (HITL Onayı)', cls: 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300' },
+          completed: { text: 'Tamamlandı (END)', cls: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' }
+        };
+        const pInfo = phaseMap[sim.phase];
+        phaseBadge.textContent = pInfo.text;
+        phaseBadge.className = `px-3 py-1.5 rounded-xl font-semibold ${pInfo.cls}`;
+
+        const disabled = sim.phase === 'completed' || sim.phase === 'paused_hitl';
+        document.getElementById('sim-step-btn').disabled = disabled;
+        document.getElementById('sim-play-btn').disabled = disabled;
+
+        // HITL Panel görünürlüğü
+        const hitlPanel = document.getElementById('hitl-panel');
+        if (sim.phase === 'paused_hitl') {
+          hitlPanel.classList.remove('hidden');
+        } else {
+          hitlPanel.classList.add('hidden');
+        }
+
+        // 5. Canlı State JSON
+        document.getElementById('live-state-json').innerHTML = renderHighlightedJson(sim.state, sim.lastChangedKeys);
+        document.getElementById('state-diff-hint').textContent = sim.lastChangedKeys.length
+          ? `Güncellenen: ${sim.lastChangedKeys.join(', ')}`
+          : 'Salt okuma / yönlendirme adımı';
+
+        // 6. Checkpoint Listesi (Time Travel)
+        document.getElementById('cp-count-badge').textContent = sim.checkpoints.length;
+        const cpList = document.getElementById('checkpoint-list');
+        cpList.innerHTML = '';
+        sim.checkpoints.slice().reverse().forEach((cp, revIdx) => {
+          const origIdx = sim.checkpoints.length - 1 - revIdx;
+          const isLatest = origIdx === sim.checkpoints.length - 1;
+          const item = document.createElement('div');
+          item.className = `p-3 rounded-xl border text-xs transition ${isLatest
+            ? 'bg-indigo-50/70 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-800'
+            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'}`;
+          item.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="font-mono font-bold text-indigo-700 dark:text-indigo-300">${cp.id}</span>
+                <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px]">${cp.nodeLabel}</span>
+              </div>
+              <span class="text-[10px] text-slate-400 font-mono">${cp.timestamp}</span>
+            </div>
+            <p class="text-slate-600 dark:text-slate-400 mt-1">${cp.summary}</p>
+            ${!isLatest ? `<button data-fork-idx="${origIdx}" class="fork-btn mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition">↺ Buradan Çatalla (Time Travel)</button>` : '<span class="inline-block mt-1.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-400">● Aktif Nokta</span>'}
+          `;
+          cpList.appendChild(item);
+        });
+        cpList.querySelectorAll('.fork-btn').forEach(btn => {
+          btn.addEventListener('click', () => forkFromCheckpoint(parseInt(btn.getAttribute('data-fork-idx'), 10)));
+        });
+
+        // 7. Günlük Listesi
+        const logList = document.getElementById('execution-log-list');
+        if (!sim.logs.length) {
+          logList.innerHTML = '<div class="text-xs text-slate-400 text-center py-8">Süper-adım günlüğü burada görünecek.</div>';
+        } else {
+          const badgeColors = {
+            indigo: 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300',
+            emerald: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300',
+            amber: 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300',
+            rose: 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300',
+            sky: 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300'
+          };
+          logList.innerHTML = sim.logs.map(l => `
+            <div class="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs animate-fade-in">
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <span class="px-2 py-0.5 rounded-md font-mono font-bold text-[10px] ${badgeColors[l.badgeType] || badgeColors.indigo}">${l.nodeLabel}</span>
+                <span class="text-[10px] font-mono text-slate-400">Adım #${l.step} • ${l.branch} • ${l.time}</span>
+              </div>
+              <p class="text-slate-700 dark:text-slate-300 leading-relaxed">${l.detail}</p>
+            </div>
+          `).join('');
+        }
+      }
+
+      // Simülatör Kontrol Dinleyicileri
+      document.querySelectorAll('.scenario-btn').forEach(btn => {
+        btn.addEventListener('click', () => initScenario(btn.getAttribute('data-scenario')));
+      });
+      document.getElementById('sim-step-btn').addEventListener('click', executeNextSuperStep);
+      document.getElementById('sim-reset-btn').addEventListener('click', () => initScenario(sim.scenarioKey));
+      document.getElementById('sim-limit-input').addEventListener('input', (e) => {
+        document.getElementById('sim-limit-val').textContent = e.target.value;
+      });
+      document.getElementById('sim-play-btn').addEventListener('click', () => {
+        if (sim.autoTimer) {
+          stopAutoPlay();
+        } else {
+          document.getElementById('play-label').textContent = 'Duraklat';
+          executeNextSuperStep();
+          sim.autoTimer = setInterval(() => {
+            if (sim.phase === 'completed' || sim.phase === 'paused_hitl') {
+              stopAutoPlay();
+            } else {
+              executeNextSuperStep();
+            }
+          }, 1150);
+        }
+      });
+
+      // Sağ Denetçi Sekmeleri
+      function switchInspectorTab(tabKey) {
+        document.querySelectorAll('.inspector-tab').forEach(t => {
+          const active = t.getAttribute('data-tab') === tabKey;
+          t.className = active
+            ? 'inspector-tab px-3.5 py-2.5 text-xs font-bold border-b-2 border-indigo-600 text-indigo-600 dark:text-indigo-400 transition flex items-center gap-1.5'
+            : 'inspector-tab px-3.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition flex items-center gap-1.5';
+        });
+        document.querySelectorAll('.inspector-panel').forEach(p => p.classList.add('hidden'));
+        const panel = document.getElementById(`tab-${tabKey}`);
+        if (panel) panel.classList.remove('hidden');
+      }
+      document.querySelectorAll('.inspector-tab').forEach(t => {
+        t.addEventListener('click', () => switchInspectorTab(t.getAttribute('data-tab')));
+      });
+      switchInspectorTab('state');
+
+      /* =====================================================================
+         4. BÖLÜM 3: REDUCER LABORATUVARI
+         ===================================================================== */
+      const redState = {
+        mode: 'add_messages',
+        counter: 2,
+        messages: [
+          { id: 'm1', role: 'user', text: 'Faturamı kontrol et.' },
+          { id: 'm2', role: 'assistant', text: 'Fatura sorgulanıyor...' }
+        ]
+      };
+
+      const REDUCER_SIGS = {
+        overwrite: 'messages: list  # Reducer yok (Üzerine Yazar)',
+        add: 'messages: Annotated[list, operator.add]',
+        add_messages: 'messages: Annotated[list, add_messages]'
+      };
+
+      function renderReducerLab(actionText = null, highlightId = null) {
+        document.querySelectorAll('.reducer-mode-btn').forEach(btn => {
+          const active = btn.getAttribute('data-reducer') === redState.mode;
+          btn.className = active
+            ? 'reducer-mode-btn text-left p-3 rounded-xl border-2 border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/50 transition'
+            : 'reducer-mode-btn text-left p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 transition';
+        });
+        document.getElementById('red-active-signature').textContent = REDUCER_SIGS[redState.mode];
+        if (actionText) document.getElementById('red-action-badge').textContent = actionText;
+
+        const container = document.getElementById('red-messages-view');
+        container.innerHTML = redState.messages.map(m => {
+          const hl = highlightId === m.id ? 'border-emerald-400 bg-emerald-500/15 animate-fade-in' : 'border-slate-800 bg-slate-950/70';
+          return `
+            <div class="p-3 rounded-xl border ${hl} flex items-center justify-between gap-3 text-xs font-mono">
+              <div class="flex items-center gap-2.5">
+                <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-bold">id: "${m.id}"</span>
+                <span class="text-slate-400">[${m.role}]</span>
+                <span class="text-slate-100 font-sans">${m.text}</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function applyReducerUpdate(incoming) {
+        document.getElementById('red-last-input').textContent = `return {"messages": [${JSON.stringify(incoming)}]}`;
+        if (redState.mode === 'overwrite') {
+          redState.messages = [incoming];
+          renderReducerLab('Üzerine Yazıldı (Eski mesajlar silindi!)', incoming.id);
+        } else if (redState.mode === 'add') {
+          redState.messages.push(incoming);
+          renderReducerLab('Listenin Sonuna Eklendi (ID kontrolü yok)', incoming.id);
+        } else {
+          const idx = redState.messages.findIndex(m => m.id === incoming.id);
+          if (idx !== -1) {
+            redState.messages[idx] = incoming;
+            renderReducerLab(`Mevcut ID ("${incoming.id}") Yerinde Güncellendi!`, incoming.id);
+          } else {
+            redState.messages.push(incoming);
+            renderReducerLab(`Yeni ID ("${incoming.id}") Sona Eklendi`, incoming.id);
+          }
+        }
+      }
+
+      document.querySelectorAll('.reducer-mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          redState.mode = btn.getAttribute('data-reducer');
+          renderReducerLab(`Strateji: ${redState.mode}`);
+        });
+      });
+      document.getElementById('red-send-new').addEventListener('click', () => {
+        redState.counter += 1;
+        applyReducerUpdate({
+          id: `m${redState.counter}`,
+          role: 'tool',
+          text: `Araç çıktısı #${redState.counter}: Bakiye doğrulandı.`
+        });
+      });
+      document.getElementById('red-send-update').addEventListener('click', () => {
+        applyReducerUpdate({
+          id: 'm2',
+          role: 'assistant',
+          text: 'DÜZENLENDİ: Fatura #INV-8821 doğrulandı ve onaylandı!'
+        });
+      });
+      document.getElementById('red-reset').addEventListener('click', () => {
+        redState.counter = 2;
+        redState.messages = [
+          { id: 'm1', role: 'user', text: 'Faturamı kontrol et.' },
+          { id: 'm2', role: 'assistant', text: 'Fatura sorgulanıyor...' }
+        ];
+        document.getElementById('red-last-input').textContent = '// Laboratuvar başlangıç durumuna sıfırlandı.';
+        renderReducerLab('Sıfırlandı');
+      });
+
+      /* =====================================================================
+         5. BÖLÜM 4: TOPOLOJİ VE ÇOKLU AJAN GEZGİNİ
+         ===================================================================== */
+      const TOPOLOGIES = {
+        mapreduce: {
+          badge: 'Send API • Map-Reduce',
+          title: 'Dinamik Paralel Dallanma (Fan-out / Fan-in)',
+          desc: 'Çalışma zamanında kaç adet alt görev çıkacağı önceden bilinmediğinde (ör. 3 farklı makale özeti veya 5 belge taraması) Send() nesneleriyle aynı düğümün paralel kopyaları başlatılır ve sonuçlar reducer ile tek listede toplanır.',
+          when: 'Toplu belge analizi, çok kaynaklı araştırma, paralel değerlendirme (eval) akışlarında.',
+          code: 'def map_tasks(state):\n    return [Send("worker", {"doc": d}) for d in state["docs"]]\n# Worker çıktıları operator.add reducer ile otomatik birleşir.',
+          svg: `
+            <svg viewBox="0 0 520 220" class="w-full h-auto">
+              <path d="M 110 110 C 160 110, 160 40, 210 40" fill="none" stroke="#6366f1" stroke-width="2.5" class="edge-active" />
+              <path d="M 110 110 L 210 110" fill="none" stroke="#6366f1" stroke-width="2.5" class="edge-active" />
+              <path d="M 110 110 C 160 110, 160 180, 210 180" fill="none" stroke="#6366f1" stroke-width="2.5" class="edge-active" />
+              <path d="M 320 40 C 370 40, 370 110, 405 110" fill="none" stroke="#10b981" stroke-width="2.5" class="edge-active" />
+              <path d="M 320 110 L 405 110" fill="none" stroke="#10b981" stroke-width="2.5" class="edge-active" />
+              <path d="M 320 180 C 370 180, 370 110, 405 110" fill="none" stroke="#10b981" stroke-width="2.5" class="edge-active" />
+
+              <rect x="12" y="84" width="98" height="52" rx="12" class="fill-indigo-600" />
+              <text x="61" y="108" text-anchor="middle" class="fill-white text-[11px] font-bold">Planlayıcı</text>
+              <text x="61" y="124" text-anchor="middle" class="fill-indigo-200 text-[9px] font-mono">Send() x3</text>
+
+              <rect x="210" y="18" width="110" height="44" rx="10" class="fill-white dark:fill-slate-900 stroke-sky-500" stroke-width="2" />
+              <text x="265" y="44" text-anchor="middle" class="fill-slate-800 dark:fill-white text-[11px] font-bold">Worker #1</text>
+
+              <rect x="210" y="88" width="110" height="44" rx="10" class="fill-white dark:fill-slate-900 stroke-sky-500" stroke-width="2" />
+              <text x="265" y="114" text-anchor="middle" class="fill-slate-800 dark:fill-white text-[11px] font-bold">Worker #2</text>
+
+              <rect x="210" y="158" width="110" height="44" rx="10" class="fill-white dark:fill-slate-900 stroke-sky-500" stroke-width="2" />
+              <text x="265" y="184" text-anchor="middle" class="fill-slate-800 dark:fill-white text-[11px] font-bold">Worker #3</text>
+
+              <rect x="405" y="84" width="103" height="52" rx="12" class="fill-emerald-600" />
+              <text x="456" y="108" text-anchor="middle" class="fill-white text-[11px] font-bold">Birleştirici</text>
+              <text x="456" y="124" text-anchor="middle" class="fill-emerald-100 text-[9px] font-mono">Reducer</text>
+            </svg>`
+        },
+        supervisor: {
+          badge: 'Multi-Agent • Merkezi Yönetim',
+          title: 'Supervisor (Yönetici) Ajan Topolojisi',
+          desc: 'Merkezi bir yönetici ajan gelen isteği parçalara ayırır, sırayla uzman alt ajanlara (Araştırmacı, Kod Yazıcı, Denetçi) görev atar ve tüm raporları toplayıp kullanıcıya tek bir tutarlı çıktı verir.',
+          when: 'Katı kalite kontrol, görev sıralaması ve merkezi denetim gereken kurumsal iş akışlarında.',
+          code: 'def supervisor(state) -> Command:\n    next_agent = choose_specialist(state["messages"])\n    return Command(goto=next_agent)  # "researcher" | "coder" | END',
+          svg: `
+            <svg viewBox="0 0 520 220" class="w-full h-auto">
+              <line x1="260" y1="74" x2="95" y2="148" stroke="#6366f1" stroke-width="2.5" class="edge-active" />
+              <line x1="260" y1="74" x2="260" y2="148" stroke="#6366f1" stroke-width="2.5" class="edge-active" />
+              <line x1="260" y1="74" x2="425" y2="148" stroke="#6366f1" stroke-width="2.5" class="edge-active" />
+
+              <rect x="180" y="18" width="160" height="56" rx="14" class="fill-indigo-600" />
+              <text x="260" y="43" text-anchor="middle" class="fill-white text-[12px] font-bold">Supervisor Ajan</text>
+              <text x="260" y="60" text-anchor="middle" class="fill-indigo-200 text-[9.5px] font-mono">Görev Dağıtımı &amp; Sentez</text>
+
+              <rect x="28" y="148" width="134" height="52" rx="12" class="fill-white dark:fill-slate-900 stroke-sky-500" stroke-width="2" />
+              <text x="95" y="172" text-anchor="middle" class="fill-slate-800 dark:fill-white text-[11px] font-bold">Araştırmacı</text>
+              <text x="95" y="188" text-anchor="middle" class="fill-slate-400 text-[9px] font-mono">Web / RAG Araçları</text>
+
+              <rect x="193" y="148" width="134" height="52" rx="12" class="fill-white dark:fill-slate-900 stroke-violet-500" stroke-width="2" />
+              <text x="260" y="172" text-anchor="middle" class="fill-slate-800 dark:fill-white text-[11px] font-bold">Kod Ajanı</text>
+              <text x="260" y="188" text-anchor="middle" class="fill-slate-400 text-[9px] font-mono">Python / SQL Sandbox</text>
+
+              <rect x="358" y="148" width="134" height="52" rx="12" class="fill-white dark:fill-slate-900 stroke-emerald-500" stroke-width="2" />
+              <text x="425" y="172" text-anchor="middle" class="fill-slate-800 dark:fill-white text-[11px] font-bold">Denetçi Ajan</text>
+              <text x="425" y="188" text-anchor="middle" class="fill-slate-400 text-[9px] font-mono">Politika &amp; Güvenlik</text>
+            </svg>`
+        },
+        swarm: {
+          badge: 'Command API • Dağıtık Devir',
+          title: 'Swarm / Handoff (Doğrudan Ajan Devri)',
+          desc: 'Merkezi bir yönetici darboğazı yoktur. Uzman ajanlar konuşmanın bağlamına göre kontrolü doğrudan birbirine devreder (ör. Triyaj -> Fatura -> Teknik Destek). Command API hem State güncellemesini hem hedef düğümü tek satırda çözer.',
+          when: 'Müşteri destek asistanları, satış/iade/teknik destek gibi çok alanlı sohbet sistemlerinde.',
+          code: 'def billing_agent(state) -> Command:\n    if is_technical_issue(state):\n        return Command(goto="tech_agent", update={"handoff_reason": "API bug"})',
+          svg: `
+            <svg viewBox="0 0 520 220" class="w-full h-auto">
+              <path d="M 155 70 C 215 30, 305 30, 365 70" fill="none" stroke="#6366f1" stroke-width="2.5" class="edge-active" />
+              <path d="M 410 120 C 390 165, 340 175, 315 170" fill="none" stroke="#10b981" stroke-width="2.5" class="edge-active" />
+              <path d="M 205 170 C 160 170, 120 155, 105 120" fill="none" stroke="#f59e0b" stroke-width="2.5" class="edge-active" />
+              <text x="260" y="34" text-anchor="middle" class="fill-indigo-600 dark:fill-indigo-400 text-[10px] font-mono font-bold">Command(goto="billing")</text>
+
+              <rect x="35" y="64" width="130" height="54" rx="14" class="fill-white dark:fill-slate-900 stroke-indigo-500" stroke-width="2.5" />
+              <text x="100" y="88" text-anchor="middle" class="fill-slate-900 dark:fill-white text-[11.5px] font-bold">Triyaj Ajanı</text>
+              <text x="100" y="104" text-anchor="middle" class="fill-slate-400 text-[9px] font-mono">İlk Karşılama</text>
+
+              <rect x="355" y="64" width="130" height="54" rx="14" class="fill-white dark:fill-slate-900 stroke-emerald-500" stroke-width="2.5" />
+              <text x="420" y="88" text-anchor="middle" class="fill-slate-900 dark:fill-white text-[11.5px] font-bold">Fatura Ajanı</text>
+              <text x="420" y="104" text-anchor="middle" class="fill-slate-400 text-[9px] font-mono">İade &amp; Ödeme</text>
+
+              <rect x="195" y="148" width="130" height="54" rx="14" class="fill-white dark:fill-slate-900 stroke-amber-500" stroke-width="2.5" />
+              <text x="260" y="172" text-anchor="middle" class="fill-slate-900 dark:fill-white text-[11.5px] font-bold">Teknik Destek</text>
+              <text x="260" y="188" text-anchor="middle" class="fill-slate-400 text-[9px] font-mono">Log &amp; Hata Analizi</text>
+            </svg>`
+        }
+      };
+
+      function selectTopology(key) {
+        const data = TOPOLOGIES[key];
+        if (!data) return;
+        document.querySelectorAll('.topo-tab').forEach(btn => {
+          const active = btn.getAttribute('data-topo') === key;
+          btn.className = active
+            ? 'topo-tab px-4 py-2.5 rounded-xl text-xs font-bold transition bg-indigo-600 text-white shadow-sm'
+            : 'topo-tab px-4 py-2.5 rounded-xl text-xs font-semibold transition text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800';
+        });
+        document.getElementById('topo-badge').textContent = data.badge;
+        document.getElementById('topo-title').textContent = data.title;
+        document.getElementById('topo-desc').textContent = data.desc;
+        document.getElementById('topo-when').textContent = data.when;
+        document.getElementById('topo-code').textContent = data.code;
+        document.getElementById('topo-svg-container').innerHTML = data.svg;
+      }
+
+      document.querySelectorAll('.topo-tab').forEach(btn => {
+        btn.addEventListener('click', () => selectTopology(btn.getAttribute('data-topo')));
+      });
+
+      /* =====================================================================
+         6. BÖLÜM 5: KARAR AĞACI & ÜRETİM KONTROL LİSTESİ
+         ===================================================================== */
+      function updateDecisionHelper() {
+        const cycle = document.getElementById('q-cycle').checked;
+        const hitl = document.getElementById('q-hitl').checked;
+        const multi = document.getElementById('q-multi').checked;
+        const box = document.getElementById('decision-result');
+        const title = document.getElementById('decision-title');
+        const text = document.getElementById('decision-text');
+
+        if (multi || (cycle && hitl)) {
+          box.className = 'p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-800';
+          title.textContent = 'Kesinlikle LangGraph + PostgresSaver Kullanın';
+          text.textContent = 'Çoklu ajan koordinasyonu, döngüsel onarım ve insan onayı gereksinimleri tam olarak LangGraph\'ın üretimde parladığı alandır.';
+        } else if (cycle || hitl) {
+          box.className = 'p-4 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-300 dark:border-indigo-800';
+          title.textContent = 'LangGraph (Tekil Ajan Grafiği) İdeal Seçim';
+          text.textContent = 'Merkezi State, interrupt() ve Checkpointer desteği sayesinde karmaşık retry veya bekleme mantıklarını sıfırdan yazmaktan kurtulursunuz.';
+        } else {
+          box.className = 'p-4 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700';
+          title.textContent = 'Düz Fonksiyon / Basit Pipeline Yeterli';
+          text.textContent = 'Döngü, kalıcı duraklatma veya çoklu ajan ihtiyacı yoksa doğrudan LLM SDK çağrıları en az bakım maliyetiyle en temiz sonucu verir.';
+        }
+      }
+      document.querySelectorAll('.decision-q').forEach(q => q.addEventListener('change', updateDecisionHelper));
+
+      function updateChecklistScore() {
+        const checks = Array.from(document.querySelectorAll('.prod-check'));
+        const done = checks.filter(c => c.checked).length;
+        const pct = Math.round((done / checks.length) * 100);
+        document.getElementById('checklist-score').textContent = `${pct}%`;
+        document.getElementById('checklist-bar').style.width = `${pct}%`;
+        if (pct === 100) {
+          showToast('Tebrikler! Mimari üretime çıkmaya tamamen hazır.', 'success');
+        }
+      }
+      document.querySelectorAll('.prod-check').forEach(c => c.addEventListener('change', updateChecklistScore));
+
+      /* =====================================================================
+         7. BAŞLATMA
+         ===================================================================== */
+      window.addEventListener('DOMContentLoaded', () => {
+        initScenario('invoice_hitl');
+        renderReducerLab('Başlangıç Durumu');
+        selectTopology('mapreduce');
+        updateDecisionHelper();
+        updateChecklistScore();
+      });
+    })();
+  </script>
+</body>
+</html>
